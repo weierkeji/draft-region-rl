@@ -1,0 +1,365 @@
+% Use ACM Article class, with review options for anonymous conference submission 
+\documentclass[sigconf,anon,review]{acmart}
+
+% Package for balancing columns on final page
+\usepackage{balance}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+% Copyright and Conference settings -- mostly supressed for submission
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\settopmatter{printacmref=false, printccs=false, printfolios=true}
+\acmConference{ACM SIGCOMM 2027 Conference}{August 8--12, 2027}{Bangkok, Thailand}
+
+% Title Block
+\title{}
+
+% Author Block
+\author{}
+
+\begin{document}
+
+%% BEGIN BODY
+\begin{abstract}
+  \relax % Keep the heading visible while the abstract is empty.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}
+During post-training with agentic reinforcement learning (RL), a model learns to complete tasks through multiple rounds of interaction with an environment.
+For each task, the training system typically runs several rollouts, each producing a trajectory of interactions.
+At each turn, the agent chooses an action based on its observations, calls a tool, and uses the environment's response to decide what to do next.
+A software engineering (SWE) agent, for example, reads code and edits files over several turns, using tool output and test results to guide its next change.
+Training on more tasks, sampling more trajectories per task, or extending those trajectories increases the inference capacity needed to complete rollouts within a fixed time budget.
+
+Power, cooling, and the supply of high-end GPUs limit expansion at a single data center~\cite{liu2026geoorchestra}.
+Assembling a large cluster of high-end GPUs at one site can therefore be difficult even when GPUs sit idle in other regions.
+Because each trajectory can run in its own environment instance, the trainer can stay at the local site and offload some rollouts to remote GPUs.
+GPUs at different sites may generate tokens at different rates.
+Remote replicas must receive policy weights over wide-area links with limited bandwidth and potential congestion, then send their trajectories and the rewards they compute back to the trainer.
+When mixture-of-experts (MoE) training uses rollout routing replay, remote replicas must also return the expert selections they record during rollout.
+
+Whether offloading speeds up training depends on how much local queueing time it saves and when the trainer receives the last result it needs.
+Waiting for policy weights, recomputing prefixes on cache misses, and transferring rollout results back to the trainer can all delay a batch.
+Even when more trajectories run in parallel, the full batch may reach the trainer later than it would with local GPUs alone, delaying the next policy update.
+Given local training resources and a pool of remote GPUs, which remote replicas should the scheduler activate, and which sampling tasks should it assign to them?
+The objective is to increase end-to-end RL throughput by reducing the time needed to complete a fixed number of policy updates.
+
+Prior work on RL post-training searches for device allocations and parallelization strategies for training and inference before deployment.
+HybridFlow~\cite{sheng2025hybridflow} uses each model's computational load to decide which models share GPUs, how many devices each model receives, and how to parallelize its computation.
+ReaL~\cite{mei2025real} makes these decisions for individual model calls, accounting for the costs of both computation and parameter redistribution.
+Both systems primarily target homogeneous GPU clusters with high-speed interconnects.
+Their plans are harder to apply across data centers, where GPUs differ in compute throughput and memory capacity, and both policy weights and rollout results must traverse bandwidth-limited wide-area links.
+Before deployment, a planner must determine which remote GPUs can shorten end-to-end training.
+For each GPU, the time saved in sampling must exceed the cross-region communication time that cannot overlap with computation.
+
+Other systems address RL training on heterogeneous hardware connected by wide-area networks.
+Before deployment, HetRL~\cite{he2026hetrl} searches for a device allocation and parallelization strategy for each training stage.
+It uses GPU performance and network conditions to choose these plans jointly and minimize the time for a full iteration.
+Its cost model estimates rollout time from input and output lengths and the number of microbatches.
+In multi-turn agentic RL, two trajectories of the same length on identical GPU configurations may start generating tokens for their next turn at different times.
+That timing depends on when the tool returns and whether the target replica can reuse the existing prefix.
+HetRL's estimates alone therefore give little guidance on which trajectories to keep local and which to send to remote GPUs to get the full batch to the trainer sooner.
+
+AuroraRL~\cite{ruan2027aurorarl} reduces cross-region synchronization costs with sparse weight deltas and forwarding within each region.
+It assigns requests according to each replica's recent generation throughput.
+Even with the same number of trajectories assigned to remote GPUs, their grouping affects when the results arrive.
+Dispatching all trajectories for a task to the same replica lets them reuse a common prefix.
+Sending just the last trajectory for that task to a remote replica may require that replica to recompute the prefix, delaying delivery of the entire group.
+AuroraRL assumes that returning rollout samples generates little traffic and focuses on distributing policy weights from the trainer to the rollout replicas.
+With rollout routing replay, remote replicas must also return the expert choices for each token at every MoE layer.
+These routing records can add substantial traffic, leaving the trainer waiting for them even after rollout generation and reward computation have finished.
+
+\section{Background and Motivation}
+
+\subsection{Distributed RL Training}
+\label{sec:distributed-rl}
+
+Frameworks such as verl~\cite{sheng2025hybridflow}, slime~\cite{zhu2025slime}, and PrimeRL~\cite{primeintellect2025primerl} distribute rollout generation and policy training across GPUs.
+In a synchronous run, rollout workers generate a batch of trajectories under the current policy. The trainer uses these trajectories and their rewards to update the policy, then sends the new weights to the workers for the next batch.
+Figure~\ref{fig:cross-region-topology} illustrates how this loop spans three homogeneous GPU subclusters.
+The trainer runs on H200 nodes in Region~A. It can dispatch rollouts to H200 and H100 nodes in the same region or to L40S nodes in Region~B.
+
+\begin{figure}[htbp]
+  \centering
+  % The source PNG includes its own caption and notes below the topology.
+  \includegraphics[trim=18bp 101bp 18bp 10bp,clip,width=\columnwidth]{figures/cross-region-rl-topology.png}
+  \caption{Cross-region RL training with multiple homogeneous GPU subclusters, with fast interconnects within subclusters but slower interconnects across them.}
+  \Description{Region A contains H200 training and rollout nodes connected by 200 Gbps RoCE RDMA. H100 rollout nodes reach the trainer over a 30 Gbps LAN. Region B contains L40S rollout nodes connected to Region A by a 1 Gbps WAN. Asterisks mark NVLink-equipped hosts. Node and GPU counts are illustrative.}
+  \label{fig:cross-region-topology}
+\end{figure}
+
+\textbf{Compute heterogeneity.}
+An even split of rollout requests works poorly when replicas generate tokens at different rates~\cite{he2026hetrl}.
+For the same model and sequence length, GPU memory capacity also limits how many sequences a worker can keep in flight.
+If a scheduler gives every replica an equal share of the batch, faster workers can exhaust their queues while a slower worker still has trajectories to generate.
+The trainer then waits for this worker before it can update the policy. Even an initially balanced assignment can produce stragglers if contention slows a worker during the run~\cite{ruan2027aurorarl}.
+
+\textbf{Network heterogeneity.}
+Commodity links between regions can offer only 1--10~Gbps~\cite{ruan2027aurorarl}, while data-center Ethernet switches support port speeds ranging from 10 to 800~Gbps~\cite{nvidiaspectrum}.
+In Figure~\ref{fig:cross-region-topology}, an update reaches local H200 workers over a 200~Gbps RoCE link and H100 workers over a 30~Gbps LAN, but must cross a 1~Gbps WAN to reach the L40S workers.
+Even at line rate, sending a single 16~GB copy of an 8-billion-parameter policy in BF16 takes 128~s over that WAN link.
+Traffic also flows back to the trainer. When an MoE policy uses Rollout Routing Replay (R3)~\cite{ma2026r3} to stabilize training, workers return the expert indices selected for each token at each MoE layer along with the trajectories and rewards. The trainer needs these indices to replay the rollout's routing decisions during the update.
+
+In practice, the combined effects of compute and network heterogeneity can substantially reduce end-to-end RL training throughput.
+For example, He et al.~\cite{he2026hetrl} reported up to a $4.99\times$ slowdown for verl relative to HetRL during synchronous RL training on a mixed cluster of A100, L40S, and L4 GPUs with emulated cross-region links.
+
+\subsection{Router Replay and Compression Opportunities}
+\label{sec:replay-background}
+
+At each MoE layer, the router scores the available experts and selects the top $k$ for each token. Even with identical policy weights, small numerical differences between the rollout and training engines can change which expert takes the last of those $k$ slots. The two engines can then assign different probabilities to the sampled action. R3 records the expert IDs during rollout and reuses those selections during the training forward pass. The trainer recomputes the gating weights from its own router scores, so gradients still flow through the router~\cite{ma2026r3}.
+
+For $T$ token positions, $L$ routed layers, and $b$ bytes per expert ID, a rollout worker returns $T L k b$ bytes of uncompressed routing data. Qwen3.5-397B-A17B, for example, selects 10 of 512 routed experts at each of 60 layers~\cite{qwen2026qwen35}. At two bytes per ID, a single 131,072-token trajectory generates 150~MiB of routing data. For 512 such trajectories, the 75~GiB payload occupies a 1.3~Gbps link for about 496~s at line rate. Some of this transfer can overlap rollout generation across turns.
+
+To identify what can be compressed, we examine a NexRL rollout-only trace from Qwen3-30B-A3B, which selects eight of 128 experts at each of 48 layers~\cite{qwen2025qwen3}. Four rollouts for each of 32 level-5 MATH problems~\cite{hendrycks2021math} yield 128 requests and 1,178,768 token positions, including prompts and generated responses.
+
+\textbf{Expert order is immaterial to replay.}
+For a token with hidden state $h$ and selected expert set $S$, the MoE layer computes $\sum_{e\in S} g_e(h) E_e(h)$, where $g_e$ is the gate for expert $E_e$. When the trainer gathers scores by expert ID, permuting the recorded IDs preserves every expert--weight pair and hence the mathematical output and its gradients. All permutations of a given set can therefore share one encoding.
+
+\textbf{Adjacent tokens reuse experts.}
+Within a layer, consecutive tokens in the trace share about 3.5 of their eight experts on average. Figure~\ref{fig:replay-overlap} shows one such pair in context. Placing shared IDs in a consistent order can turn this overlap into repeated byte sequences.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/router-replay-token-overlap.png}
+  \caption{Expert selections for 16 consecutive tokens in layer 24. The highlighted cells mark experts 50, 104, and 116, which both \emph{need} and \emph{to} select.}
+  \Description{Each column shows the eight expert IDs selected for one token. Horizontal runs of colored cells show an expert persisting across token positions.}
+  \label{fig:replay-overlap}
+\end{figure}
+
+\textbf{Expert frequencies vary by layer.}
+In layer 24, expert 48 appears at 54.7\% of token positions, far above the $8/128=6.25\%$ expected under uniform selection (Figure~\ref{fig:replay-frequency}). Layer 47 has a different distribution. Its most frequent ID is 92, and its ten most frequent IDs have no overlap with those of layer 24 (Figure~\ref{fig:replay-layers}). Grouping records by layer therefore keeps both recurring IDs and neighboring tokens together in the byte stream.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/router-replay-expert-frequency.png}
+  \caption{Fraction of token positions selecting each expert in layer 24, ranked from most to least frequent. The dashed line marks uniform selection.}
+  \Description{The selection rate falls from 54.70 percent for expert 48 and 48.74 percent for expert 13 to nearly zero for the least frequently selected experts.}
+  \label{fig:replay-frequency}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/router-replay-layer-preferences.png}
+  \caption{Ten most frequently selected expert IDs in layers 24 and 47. Each bar gives the percentage of token positions selecting that ID in the corresponding layer.}
+  \Description{The most frequent IDs are 48, 13, and 83 in layer 24 and 92, 9, and 37 in layer 47. The tallest bars reach 54.7 and 39.3 percent, respectively.}
+  \label{fig:replay-layers}
+\end{figure}
+
+\section{System Design}
+
+\subsection{Modeling Synchronous RL}
+\label{sec:sync-model}
+
+A synchronous trainer waits for every response in a batch and its reward before updating the policy. Activating a rollout node can shorten that wait, but the node must receive a full copy of the policy even if it generates only one response. We use device and link profiles to estimate iteration time, as in GeoOrchestra~\cite{liu2026geoorchestra}. With the trainer fixed, our planner chooses the active rollout nodes, the tensor-parallel (TP) width of each replica, and the number of responses assigned to each replica. Table~\ref{tab:sync-notation} summarizes the notation.
+
+\begin{table}[htbp]
+  \caption{Notation for synchronous rollout planning.}
+  \label{tab:sync-notation}
+  \centering
+  \small
+  \begin{tabular}{@{}l@{\quad}l@{}}
+    \toprule
+    Symbol & Meaning \\
+    \midrule
+    $N,\ p,\ a$ & Responses per step and mean prompt/output lengths \\
+    $M_h,\ u$ & GPU budget on host $h$ and GPUs per TP replica \\
+    $C_{hu},\ D_{hu}(q)$ & Batch capacity and time to generate $q$ responses \\
+    $W,\ d$ & Bytes per checkpoint and per returned response \\
+    $B_h^{\rm wt},\ B_h^{\rm ret}$ & Weight and return link rates (Gbit/s) \\
+    $n_{hc},\ m_{hc},\ x_{hc}$ & Responses, GPUs, and selection bit for option $(h,c)$ \\
+    $G,\ R,\ S$ & Generation, return, and weight transfer times (s) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Step time.}
+We time a step from the start of one policy synchronization to the start of the next. Every placement serves the same $N$ requested responses. Before generation, the planner assigns each response the historical mean prompt length $p$ and mean output length $a$, with outputs truncated at the configured limit. Predicted throughput in output tokens per second is
+\begin{equation}
+  \widehat{\Theta}=\frac{Na}{S+G+R+\widehat T_{\rm train}},
+  \qquad \widehat T_{\rm train}=\tau N(p+a).
+  \label{eq:sync-throughput}
+\end{equation}
+The training cost per token, $\tau$, can be calibrated from training logs. With a fixed trainer and workload, the training term is common to all placements, so maximizing Eq.~\eqref{eq:sync-throughput} amounts to minimizing $S+G+R$.
+
+\textbf{Replica generation time.}
+For each host $h$ and TP width $u$, we profile a whole replica at several batch sizes. At concurrency $k$, an aggregate rate of $v(k)$ output tokens/s gives $k/v(k)$ seconds to advance all $k$ responses by one token. We interpolate these times to obtain $\ell(k)$ and calibrate them on the same 32 long responses for every profile. If $\rho$ is the ratio of the short-run to long-run throughput at concurrency 32, our fitted time for a batch of $k$ responses is $t_{hu}(k)=a\,\ell(k)[1+(\rho-1)\log_{32}k]$.
+
+The concurrency limit $C_{hu}$ is the minimum of the feasible short-run concurrency, the observed long-run concurrency, and the number of long responses that fit in the key--value cache. A replica assigned $q>C_{hu}$ responses can process them in successive batches. Starting with $D_{hu}(0)=0$, we tabulate
+\begin{equation}
+  D_{hu}(q)=\min_{1\le k\le\min(q,C_{hu})}
+     \bigl\{t_{hu}(k)+D_{hu}(q-k)\bigr\}.
+  \label{eq:sync-batches}
+\end{equation}
+Recording the minimizing $k$ at each $q$ gives the batch sizes to execute.
+
+\textbf{Host configurations.}
+A host layout is a list of replica widths $(u_1,\ldots,u_j)$ with $\sum_i u_i\le M_h$. It can mix TP widths or leave GPUs idle. The replicas run in parallel, so the host finishes when its slowest replica finishes. Let $F_i(n)$ be the least time in which the first $i$ replicas can generate $n$ responses, with at least one response per replica. Set $F_0(0)=0$ and infeasible entries to infinity. For each feasible $n$,
+\begin{equation}
+  F_i(n)=\min_{1\le q\le n}
+    \max\!\bigl\{F_{i-1}(n-q),\,D_{h,u_i}(q)\bigr\}.
+  \label{eq:sync-host}
+\end{equation}
+Each host candidate $c$ records a layout, its integer response split, and its batches. Its generation time is $g_{hc}=F_j(n_{hc})$. We retain the fastest candidate for each pair $(n_{hc},m_{hc})$ because candidates with the same response and GPU counts have identical transfer costs on that host. Each host also has an idle candidate with zero load and cost.
+
+\textbf{Directional transfer costs.}
+An active host receives one $W$-byte checkpoint per step and fans it out to its local replicas. In the reverse direction it sends $n_{hc}d$ bytes of responses and routing records. The corresponding link times in seconds are
+\begin{equation}
+  s_{hc}=\frac{8W\,\mathbf{1}_{\{n_{hc}>0\}}}{10^9 B_h^{\rm wt}},
+  \qquad
+  r_{hc}=\frac{8n_{hc}d}{10^9 B_h^{\rm ret}}.
+  \label{eq:sync-links}
+\end{equation}
+For the arXiv-Math workload, the return format costs $d=640(p+a-1)+4(p+a)+4a$ bytes per response, including 640 replay bytes per prediction position. A compressed format can instead use its profiled wire size. Equation~\eqref{eq:sync-links} prices inter-host transfer. Checkpoint export and replica loading also contribute to measured synchronization time.
+
+\textbf{Cluster-wide selection.}
+Let $\mathcal C_h$ be the candidates for host $h$, and let $x_{hc}$ select one of them. We model hosts as operating concurrently at their profiled rates within each phase. Generation, return, and synchronization can therefore have different bottleneck hosts. The planner adds the three phase times, treating generation and return as successive even when they partially overlap in execution. The resulting mixed-integer linear program (MILP) is
+\begin{equation}
+\begin{aligned}
+  \min_{x,G,R,S}\quad &G+R+S \\
+  \text{s.t.}\quad
+    &\sum_{c\in\mathcal C_h} x_{hc}=1 &&\forall h,\\
+    &\sum_h\sum_{c\in\mathcal C_h} n_{hc}x_{hc}=N,\\
+    &(G,R,S)\ \ge \sum_{c\in\mathcal C_h}x_{hc}(g_{hc},r_{hc},s_{hc})
+       &&\forall h,\\
+    &x_{hc}\in\{0,1\},\qquad G,R,S\ge 0 .
+\end{aligned}
+\label{eq:sync-milp}
+\end{equation}
+The vector inequality holds componentwise. After finding the minimum time $z^\star$, we solve again with the same constraints and minimize $\sum_{h,c}m_{hc}x_{hc}$ over plans within one microsecond of $z^\star$.
+
+\begin{algorithm}[htbp]
+  \caption{Synchronous rollout allocation}
+  \label{alg:sync-plan}
+  \small
+  \begin{algorithmic}[1]
+    \Require Workload $N,p,a$, payloads $W,d$, host and link profiles
+    \Ensure Replica placements, response quotas, and batch sizes
+    \ForAll{rollout hosts $h$}
+      \State $\mathcal C_h\gets\{\mathrm{idle}\}$
+      \ForAll{profiled TP widths $u$ on $h$}
+        \State Tabulate $D_{hu}(0),\ldots,D_{hu}(N)$ by Eq.~\eqref{eq:sync-batches}
+        \State Store the minimizing batch size for each load
+      \EndFor
+      \ForAll{nonempty layouts of profiled widths with $\sum_i u_i\le M_h$}
+        \State Compute $F_i(n)$ and its splits by Eq.~\eqref{eq:sync-host}
+        \State For each feasible $n$, keep the fastest layout
+               in $\mathcal C_h$ for $(n,\sum_i u_i)$
+      \EndFor
+      \State Set each candidate's link costs by Eq.~\eqref{eq:sync-links}
+    \EndFor
+    \State Solve Eq.~\eqref{eq:sync-milp} for $z^\star$ with HiGHS
+    \State Minimize GPU count with $G+R+S\le z^\star+10^{-6}$
+    \State \Return chosen layouts and their stored splits and batches
+  \end{algorithmic}
+\end{algorithm}
+
+At dispatch, the scheduler assigns each (prompt, sample index) pair to a replica with remaining quota in the plan returned by Algorithm~\ref{alg:sync-plan}. Section~\ref{sec:model-accuracy} compares the model's predictions with measured throughput.
+
+\subsection{Modeling Asynchronous RL}
+
+\subsection{Compressing Router Replay Traces}
+\label{sec:replay-compression}
+
+The rollout worker first chooses an unsigned integer width that covers every expert ID in the model. For Qwen3-30B-A3B the IDs range from 0 to 127, so each fits in one byte. The worker then sorts the $k$ IDs for each token and layer in ascending order. Two tokens that select the same experts now produce identical bytes even when their routers rank those experts differently.
+
+The worker then transposes the trace from $[T,L,k]$ to $[L,T,k]$ and applies Zstandard~\cite{collet2021zstandard} at level~9. With 48 layers and eight one-byte IDs per row, records for successive tokens in the same layer start 384 bytes apart before the transpose and eight bytes apart afterward. The compressor can now match byte strings across adjacent tokens and exploit the expert frequencies of one layer at a time. The trainer decompresses the trace, restores token-major layout, and gathers the router scores for each decoded expert set to compute its gating weights.
+
+Table~\ref{tab:replay-sizes} compares the encodings on the 128 rollouts from Section~\ref{sec:replay-background}. Sorting within a token yields a larger reduction than transposing the trace alone. Together they reduce the compressed payload from 327.45 to 182.35~MiB, or 44.31\% relative to applying Zstandard directly to the 8-bit trace. Compared with NexRL's original 16-bit trace, the complete encoding saves 78.88\% of the bytes sent.
+
+\begin{table}[htbp]
+  \caption{Router replay payload for 128 Qwen3-30B-A3B rollouts. ID order denotes sorting within each top-eight set.}
+  \label{tab:replay-sizes}
+  \centering
+  \begin{tabular}{@{}llllr@{}}
+    \toprule
+    ID bits & Order & Layout & Zstd level & MiB \\
+    \midrule
+    16 & Score & Token-major & Off & 863.39 \\
+     8 & Score & Token-major & Off & 431.72 \\
+     8 & Score & Token-major & 9 & 327.45 \\
+     8 & ID    & Token-major & 9 & 195.78 \\
+     8 & Score & Layer-major & 9 & 284.84 \\
+     8 & ID    & Layer-major & 9 & \textbf{182.35} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Implementation}
+
+\section{Evaluation}
+
+\subsection{Experimental Setup}
+Eight H200 GPUs train Qwen3.6-35B-A3B. For rollout, two eight-H200 hosts receive weights over RDMA (1,274.33~Gbps) and TCP (31.09~Gbps). A third eight-H200 host receives weights at 4.19~Gbps and exposes 66 of 132 streaming multiprocessors and about 80~GiB per GPU. A full update sends 70.33~GB to each active host.
+
+Each of nine layouts runs once from the same checkpoint on the same 48 arXiv-Math prompts, in order. Each of three synchronous steps samples eight responses for each of 16 prompts. From 10,420 historical responses capped at 81,920 output tokens, the planner estimates $p\approx223$ and $a\approx51{,}161$ tokens. We divide the actual output tokens from steps 2 and 3 by the elapsed time between the starts of weight synchronization after steps 1 and 3.
+
+\subsection{Accuracy of Performance Modeling}
+\label{sec:model-accuracy}
+Under full weight synchronization, the planner places four TP2 replicas on each unrestricted host and assigns 16 responses to each replica. This layout ranks first in measured throughput (Table~\ref{tab:full-sync-accuracy}). Ranking by $G+R+S$ orders 30 of 36 layout pairs correctly (83.3\%). One layout, $4\times\mathrm{TP4}$, rises from fifth in the model to second in the measurements.
+
+For absolute throughput, we fit the common training cost in Eq.~\eqref{eq:sync-throughput}, $\tau\approx1.362\times10^{-4}$~s/token, to training times from these same nine runs. The model overestimates throughput for every layout, with a mean absolute percentage error of 11.5\%.
+
+\begin{table}[htbp]
+  \caption{End-to-end throughput with full weight updates. Predictions are rounded to the nearest 10 output tokens/s.}
+  \label{tab:full-sync-accuracy}
+  \centering
+  \small
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    & & \multicolumn{2}{c}{Output tokens/s} \\
+    \cmidrule(l){3-4}
+    Rollout layout & GPUs & Modeled & Measured \\
+    \midrule
+    $8\times\mathrm{TP2}$                      & 16 & \textbf{4,400} & \textbf{3,885.6} \\
+    $4\times\mathrm{TP4}$                      & 16 & 4,050 & 3,785.9 \\
+    $12\times\mathrm{TP2}$                     & 24 & 4,210 & 3,624.5 \\
+    $6\times\mathrm{TP4}$                      & 24 & 3,950 & 3,621.0 \\
+    $8\times\mathrm{TP2}+\mathrm{TP4}$         & 20 & 4,130 & 3,601.5 \\
+    $8\times\mathrm{TP2}+2\times\mathrm{TP4}$  & 24 & 4,170 & 3,582.0 \\
+    $\mathrm{TP8}+2\times\mathrm{TP4}$          & 16 & 3,870 & 3,548.2 \\
+    $3\times\mathrm{TP8}$                      & 24 & 3,550 & 3,172.5 \\
+    $2\times\mathrm{TP8}$                      & 16 & 3,190 & 3,016.1 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Adding four TP2 replicas on the restricted host saves 51.49~s of predicted generation time per step, but raises predicted weight transfer time from 18.10 to 134.32~s. The corresponding network transfers averaged 25.20 and 194.83~s, respectively, over three updates. Including result return, the predicted $G+R+S$ rises from 592.35 to 658.08~s per step.
+
+In a second experiment using delta weight updates, $6\times\mathrm{TP4}$ reached 3,313.9 output tokens/s and the full-checkpoint model's choice, $8\times\mathrm{TP2}$, ranked second at 3,305.6. Each layout led in one of the two timed steps. The two experiments also used different trainer hosts and software versions.
+
+\subsection{End-to-End Strategy Effectiveness}
+Selecting a layout by rollout throughput alone favors $12\times\mathrm{TP2}$, which generated 10,317.5 output tokens/s during rollout. With full weight updates, the planner's $8\times\mathrm{TP2}$ layout delivered 7.2\% higher end-to-end throughput using eight fewer rollout GPUs (Table~\ref{tab:full-sync-accuracy}).
+
+\subsection{Planner Scalability Analysis}
+Each retained host configuration contributes one binary variable to Eq.~\eqref{eq:sync-milp}. The three-host, 128-response instance has 999 nonempty cluster layouts and yields 1,536 host configurations. After candidate generation, HiGHS took 0.15~s on CPU to certify the minimum predicted time and 0.02~s for the GPU-count tie-break.
+
+\subsection{Effect of R3 Compression on Reward}
+\label{sec:r3-quality}
+Discarding the score order of the selected experts preserved training quality in our 30-step experiment. The encoder sorts expert IDs within each token and layer before applying Zstandard at level~9. During replay the trainer uses those IDs to retrieve the corresponding router scores and compute gate weights (Section~\ref{sec:replay-compression}). Training rewards followed similar trajectories with compressed and raw R3 (Figure~\ref{fig:r3-rewards}). At step~30, mean reward on 228 held-out problems was approximately 0.77 with compressed R3 and 0.70 with raw R3.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f290g.png}
+  \caption{Mean reward with raw and compressed R3 during training (left) and on 228 held-out problems (right).}
+  \Description{Dashed blue circles denote raw R3 and solid orange squares denote sorted R3 with Zstandard level 9. Both training curves dip near 0.58 at step 6 and finish above 0.9. Holdout rewards are close at step 20 and finish near 0.70 for raw R3 and 0.77 for compressed R3.}
+  \label{fig:r3-rewards}
+\end{figure}
+
+\section{Discussion}
+
+\section{Related Work}
+
+\section{Conclusion}
+%%% END BODY
+
+\begin{acks}
+\end{acks}
+
+\balance
+
+\bibliographystyle{ACM-Reference-Format-citation-order}
+\bibliography{reference}
+
+\end{document}

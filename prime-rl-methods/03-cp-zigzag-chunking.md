@@ -1,134 +1,139 @@
-# 03 · CP chunking for rank-local reads and per-document Zigzag
+# 03 · Why start with 2N chunks for N context-parallel ranks?
 
 [Site planning](01-rollout-trainer-site-planning.md) · [R3 compression and overlap](02-r3-zstd-reorder-pipeline.md) · **CP chunking** · [Storage and broadcast](04-mooncake-placement-broadcast.md)
 
 [Draw.io](prime-rl-r3-figures/prime-rl-methods.drawio) · [PDF](prime-rl-r3-figures/prime-rl-methods.pdf)
 
-**Write storage boundaries now. Decide rank ownership when reading.** A rollout writer can estimate the context parallelism degree without knowing the eventual rank placement, micro-batch composition or consumer order. For per-document Zigzag, 2N is the smallest uniform grid that aligns all 2N equal consumer intervals. When boundaries shift, it also gives a useful bound on duplicate whole-frame reads.
+**N is the context-parallel degree.** A packed sequence is divided into N contiguous rank intervals with N−1 internal boundaries. Rollout splits each document independently into 2N chunks per pipeline stage. With CP32, a 64-chunk document can have **31 chunks read twice and 33 read once, for 95 whole-frame reads**. This is the worst case when all 31 boundaries cut distinct frames inside that document.
 
-Assume one pipeline stage, N ≥ 2 consumer ranks and a document length divisible by 2N for the aligned case. B is the size of one complete copy of that stage's routes. With compression, B is the sum of encoded frame sizes for the chosen grid.
+The figures count Zstd frame requests across ranks. A frame is a separately compressed storage chunk. A rank fetches each frame it touches once per plan. Multiple frame requests can travel in one network operation.
 
-## Why the read path matters
+## Why N chunks leave little protection against misalignment
 
-[![Four shared frames for CP4](prime-rl-r3-figures/svg/04A-cp-motivation.svg)](prime-rl-r3-figures/pages/04A-cp-motivation.drawio)
+[![CP4 with four frames. Three different rank boundaries cut F0, F1 and F2, giving seven reads.](prime-rl-r3-figures/svg/04A-cp-motivation.svg)](prime-rl-r3-figures/pages/04A-cp-motivation.drawio)
 
-| Path | Storage payload read | Extra work in the training group |
-|---|---:|---|
-| Each rank fetches the whole document | N × B | Each rank processes bytes it will discard. One Zstd frame per document produces this pattern for Zigzag. |
-| Rank 0 reads and scatters | B | The leader handles the whole buffer, then sends roughly (N−1)/N of the decoded tensor to peers. |
-| Each rank reads its own intersections | Ideally B | A compressed frame shared by different ranks can be fetched more than once. |
+The writer knows the document length and the configured CP degree. It does not know where the document will land in a future packed micro-batch. A preceding document moves the rank boundaries relative to the stored frames.
 
-Storage reads and group redistribution have different costs. Scatter can use NVLink, the network or both. When the input is compressed, the redistribution typically moves decoded bytes. Rank-zero scatter does **not** imply N copies from storage. The [leader2N benchmark](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/dev/setup/qwen36-r3-rdma/training/replay.py#L188-L216) explicitly calls `dist.scatter`. The P2P path lets every rank call `Reader.packed` and retains a collective lifetime barrier before release.
+Take a 128-token target document with four tokens before it. The packed length is 132, so each of the four ranks owns 33 tokens. Subtracting the four leading tokens puts the three internal cuts at **29, 62 and 95** inside the target. All counts below exclude the leading document.
 
-## Worked example with four CP ranks
+With N = 4 frames, the writer cuts at 32, 64 and 96. Each consumer boundary lands inside a different frame. F0, F1 and F2 are fetched twice, F3 once. The readers decode `(3 × 2 + 1) × 32 = 224` rows for 128 useful rows. In the analogous CP32 case, **31 of 32 frames** are shared. Almost every frame is read twice.
 
-[![Eight independent frames for CP4](prime-rl-r3-figures/svg/04B-cp-design.svg)](prime-rl-r3-figures/pages/04B-cp-design.drawio)
+## Why the minimum recommended split is 2N
 
-For a document of 128 tokens and N=4, each of the eight logical segments contains 16 tokens. Rank r takes segments r and 2N−1−r in that order.
+[![The same CP4 cuts with eight frames. Only F1, F3 and F5 are shared.](prime-rl-r3-figures/svg/04B-cp-design.svg)](prime-rl-r3-figures/pages/04B-cp-design.drawio)
+
+Keep the rank boundaries fixed and halve the frame width. The three cuts now hit F1, F3 and F5. The other five frames each have a single reader. The number of fetches increases from 7 to 11, but the duplicate rows fall from 96 to 48.
+
+| CP4 layout | Twice | Once | Frame reads | Rows per frame | Duplicate rows | Total decoded rows |
+|---|---:|---:|---:|---:|---:|---:|
+| N = 4 | 3 | 1 | 7 | 32 | 96 | 224 |
+| **2N = 8** | **3** | **5** | **11** | **16** | **48** | **176** |
+| 4N = 16 | 3 | 13 | 19 | 8 | 24 | 152 |
+| 8N = 32 | 3 | 29 | 35 | 4 | 12 | 140 |
+
+**The counting argument.** Assume a full document, one pass, no repeated padding, and one contiguous interval per CP rank. A rank boundary inside a frame adds one reader to that frame. A boundary on a frame edge adds none. Let M be the number of nonempty frames and C the number of rank boundaries strictly inside frames of this document.
 
 ```text
-Segment           0   1   2   3   4   5   6   7
-Consumer rank     0   1   2   3   3   2   1   0
-N frames         [  A  ] [  B  ] [  C  ] [  D  ]
-2N frames        [0] [1] [2] [3] [4] [5] [6] [7]
+C ≤ N − 1
+whole-frame reads  = M + C
+single-reader frames ≥ M − C
 ```
 
-Rank 0 needs only `[0,16)` and `[112,128)`. With four frames, it must fetch A and D in full. Rank 1 needs both of those frames as well. Ranks 2 and 3 both need B and C. With eight frames, rank 0 takes only 0 and 7, and rank 1 takes 1 and 6.
+For **M = 2N**, at most N−1 frames are shared and at least N+1 have one reader. With equal-size frames, the worst-case read factor is `(3N−1)/(2N) = 1.5 − 1/(2N)`. For M = N the corresponding factor is `2 − 1/N`.
 
-| Grid | Rows per frame | Total logical frame reads | Rows decoded | Relative to one copy |
-|---|---:|---:|---:|---:|
-| One frame | 128 | 4 | 512 | 4× |
-| N = 4 | 32 | 8 | 256 | 2× |
-| 2N = 8 | 16 | 8 | 128 | 1× |
-| 3N = 12 | 10 or 11 | 16 | 172 | 1.34× |
-| 4N = 16 | 8 | 16 | 128 | 1× |
+The writer offers **integer multiples of N** through `chunks_per_cp`. Among these choices, 2N is the smallest grid that guarantees fewer than half the frames are shared under the assumptions above. Exact alignment can make even N frames sufficient for a particular batch. Finer grids trade smaller duplicate regions for more requests and metadata.
 
-The N and 2N variants both issue eight logical frame reads. Halving the frame size eliminates the duplicate rows. One batch READ can carry multiple regions. Count actual encoded bytes separately from logical reads and network calls.
+## Where the alternating pattern comes from
 
-## Why at least two frames have one reader
+[![Left and right offsets for CP4 with eight fixed frames. The shared frames move from F1, F3, F5 to F2, F4, F6.](prime-rl-r3-figures/svg/04C-cp-boundaries.svg)](prime-rl-r3-figures/pages/04C-cp-boundaries.drawio)
 
-[![Six rank changes can split at most six of eight frames. Rank 3 reads both sides of the center from F3.](prime-rl-r3-figures/svg/04C-cp-boundaries.svg)](prime-rl-r3-figures/pages/04C-cp-boundaries.drawio)
+With two frames per rank on average, a small offset often places a cut in every other frame. Moving the four extra tokens from before the target to after it changes which frames are shared.
 
-**Count rank changes.** In one per-document Zigzag pass, the ranks run from 0 up to N−1 and back to 0. There are 2N−1 interior segment boundaries. The two middle segments both belong to rank N−1. That leaves **2N−2 changes of rank**. Each change can fall inside at most one storage frame. A change exactly on a frame edge shares neither neighbor.
+| Position of the extra tokens | Cuts within the target | F0 through F7 | Total |
+|---|---|---|---:|
+| Before | 29, 62, 95 | `1 2 1 2 1 2 1 1` | 11 |
+| After | 33, 66, 99 | `1 1 2 1 2 1 2 1` | 11 |
 
-If all 2N nonempty frames are touched, at least **2N − (2N−2) = 2** have only one reader. With A active frames and C changes of rank, the general lower bound is `max(0, A − C)`. It assumes a contiguous consumed range, one owner per token, and one read plan per rank. If several changes land in the same frame, fewer frames are shared.
+There are only three internal cuts. The document ends do not join two ranks. Extending the alternation through all eight frames would count a fourth cut that does not exist.
 
-**The middle frame.** The writer stores 128 tokens in eight 16-token frames. The trainer consumes the first 120, so each Zigzag segment has 15 tokens. Rank 3 owns both [45, 60) and [60, 75). The turn at 60 cuts F3 into [48, 60) and [60, 64). Rank 3 fetches F3 once, decompresses it once and takes both slices. F7 also has one reader, rank 0, which needs only [112, 120). The other six frames each have two readers. A frame spanning the turn stays private whenever it fits within those two middle segments. A wider frame can reach a different rank as well.
+## CP32 worked example · 31 × 2 + 33 = 95
 
-**Why 2N.** On an ideal equal-width grid, the first rank change at 1/(2N) of a full document can align only when the frame count is a multiple of 2N. Thus 2N is the smallest uniform grid for complete alignment. A weaker goal of guaranteeing just one private frame under full coverage needs only 2N−1 frames by the counting argument. On an N-frame grid with even N, every aligned frame spans two ranks. With odd N the middle frame covers both segments of the same rank.
+[![CP32 with all 64 frames. F1, F3 through F61 are read twice. All 33 remaining frames are read once.](prime-rl-r3-figures/svg/04D-cp-overread.svg)](prime-rl-r3-figures/pages/04D-cp-overread.drawio)
 
-## What two readers transfer
+Put 64 tokens before a 524,288-token document. With N = 32, each rank owns `(524,288 + 64) / 32 = 16,386` tokens. Each of the 64 target frames holds 8,192 rows. Rank boundary i is at `16,386i − 64` in target coordinates, for i from 1 to 31.
 
-[![Both ranks fetch F1. Smaller nested frames reduce duplicate rows at the same cut.](prime-rl-r3-figures/svg/04D-cp-overread.svg)](prime-rl-r3-figures/pages/04D-cp-overread.drawio)
+- The first cut at 16,322 falls inside F1. The last at 507,902 falls inside F61.
+- The 31 odd frames from F1 through F61 have two readers. The 32 even frames and F63 have one each.
+- The target costs **95 frame reads** and **778,240 decoded rows**. The extra 253,952 rows amount to 48.44% of one copy. Actual network bytes depend on the compressed sizes of the shared frames.
 
-The boundary at token 30 splits F1 [16, 32). Rank 1 needs 14 rows and rank 2 needs two. Each fetches the entire Zstd frame. They decode 32 rows for 16 useful rows, an extra 16. At 4N the shared frame is [24, 32), and at 8N it is [28, 32). A raw reader can request exactly its own bytes on either side.
-
-| Grid for the same 120 tokens | Active frames | Frame fetches | Duplicate rows | Unused tail rows | Total decoded rows |
+| CP32 layout | Twice | Once | Frame reads | Decoded rows | Relative to one copy |
 |---|---:|---:|---:|---:|---:|
-| N | 4 | 10 | 192 | 8 | 320 |
-| 2N | 8 | 14 | 96 | 8 | 224 |
-| 3N | 12 | 18 | 65 | 8 | 193 |
-| 4N | 15 | 21 | 48 | 0 | 168 |
-| 8N | 30 | 36 | 24 | 0 | 144 |
-| 16N | 60 | 64 | 8 | 0 | 128 |
+| N = 32 | 31 | 1 | 63 | 1,032,192 | 1.96875× |
+| **2N = 64** | **31** | **33** | **95** | **778,240** | **1.484375×** |
 
-For each active frame j, let bⱼ be its compressed byte size and Uⱼ the set of distinct ranks fetching it. Within one request, the reader deduplicates by document, stage and chunk. These formulas count logical payload before transport overhead, retries or caching.
+## How much does a crossed frame cost?
+
+[![The same three CP4 boundaries duplicate fewer rows as the writer splits the document more finely.](prime-rl-r3-figures/svg/04E-cp-extremes.svg)](prime-rl-r3-figures/pages/04E-cp-extremes.drawio)
+
+At 2N in the CP4 example, F1 spans [16, 32). Rank 0 needs 13 rows before token 29. Rank 1 needs the remaining three. Each downloads and decompresses the whole frame. Together they decode 32 rows and use 16. A raw reader can fetch precisely the two disjoint subranges.
+
+For each active frame j, let bⱼ be its encoded size and uⱼ the number of distinct ranks requesting it. The logical storage payload, before retries, protocol overhead and placement traffic, is
 
 ```text
-bytes read       = Σ bⱼ × |Uⱼ|
-duplicate bytes  = Σ bⱼ × (|Uⱼ| − 1)
-decoded rows     = useful rows + unused tail rows in one copy + duplicate rows
+frame reads     = Σ uⱼ
+bytes requested = Σ bⱼ × uⱼ
+duplicate bytes = Σ bⱼ × (uⱼ − 1)
 ```
 
-Splitting each existing frame into smaller frames can only reduce or preserve duplicate **rows** for fixed ownership. Each child has a subset of its parent's readers. Encoded bytes can still rise with frame overhead or weaker compression. Moving from 2N to 3N shifts the cuts and can introduce new overlaps even for a previously aligned document. For M fully consumed equal-byte frames with total size B, each rank change adds at most one fetch, so volume is at most `B × (1 + C/M)`.
+Splitting a frame into smaller children cannot increase duplicate rows for a fixed partition. Each child's readers are a subset of its parent's readers. Compression efficiency may fall and descriptor costs may rise. The 95/64 factor applies exactly to equal-width decoded rows and to bytes only when encoded frames have equal sizes.
 
-## Edge cases and all valid CP4 prefixes
+## Boundary cases
 
-[![A frame can have zero through four distinct readers in CP4.](prime-rl-r3-figures/svg/04E-cp-extremes.svg)](prime-rl-r3-figures/pages/04E-cp-extremes.drawio)
+[![Packed CP4 with different leading token counts. The table lists every frame's reader count and the total.](prime-rl-r3-figures/svg/04F-cp-prefixes.svg)](prime-rl-r3-figures/pages/04F-cp-prefixes.drawio)
 
-[![All sixteen positive prefix lengths accepted for 128 stored tokens with CP4 Zigzag, with fetch counts per frame.](prime-rl-r3-figures/svg/04F-cp-prefixes.svg)](prime-rl-r3-figures/pages/04F-cp-prefixes.drawio)
-
-Each cell counts fetches of one stored frame across the four ranks. A dash means the frame is untouched. **Sum** counts logical fetches. Multiply it by 16 for total rows decoded. The table covers every positive multiple of eight through 128 with no padding.
-
-| Case | Consequence |
+| Situation | How to count |
 |---|---|
-| Full alignment, L = 128 | Eight private frames. A rank change at a frame edge adds no read. |
-| Maximum sharing with all frames active, L = 120 | Six shared frames, two private. The lower bound is tight. |
-| One inactive frame, L = 112 | Only F3 is private. F7 is unused. |
-| Multiple changes in one frame, L = 104 | F4 touches ranks 3, 2 and 1. A shared frame can cost three fetches. |
-| No private active frame, L = 96 | All six active frames have two readers. The turn at 48 is on a frame edge. |
-| Turn inside a shared frame, L = 56 | F1 spans [16, 32). Rank 3 owns [21, 35), so rank 2 also needs F1. |
-| All ranks share each active frame, L = 32 | Both active frames are fetched four times each. |
-| Entire request fits in one frame, L = 16 or 8 | Four fetches. Even though each rank takes two slices, it fetches the frame once. At L = 8 only half the frame is useful. |
-| Different document lengths | With independent full reads and the same CP degree, each document aligns separately. Mixing lengths alone does not move its boundaries. |
-| Different writer and reader CP degrees | Use the reader's N for the turn count and the actual active frame count for A. With one rank, C = 0. |
-| Very short samples or rounded cuts | Empty chunks are skipped. Count real nonempty frames. Zigzag requires a positive consumed length divisible by 2N and zero padding. |
-| Packed order, repeated padding or overlapping requests | Determine the actual rank sets from the mapped intervals. Repeated tokens can have several owners. Separate calls can fetch a frame again. |
+| All cuts aligned | Each frame is read once. CP32 with 64 frames takes 64 reads. |
+| Some cuts aligned or outside this document | Count only cuts strictly inside its frames. At CP4 with 32 leading tokens, the cut at 48 lands on a frame edge. Only two frames are shared. |
+| Every cut inside a different frame | The maximum is N−1 shared frames. At CP32 with 64 frames, the total reaches 95. |
+| Several cuts in one coarse frame | A frame containing q internal cuts has q+1 readers. The one-frame baseline can have N readers. |
+| Multiple documents per batch | The N−1 cuts belong to the entire packed sequence. Across all documents, each cut can affect at most one frame. |
+| Partial reads or short documents | Count only touched nonempty frames. A partial final frame can contain unused rows even with one reader. |
+| Repeated padding, overlapping requests or a different token order | Rebuild the reader sets from the actual token ranges. The one-contiguous-interval assumption may no longer hold. |
 
-**CPU check.** For each of the 16 lengths and six grids above, four calls to `Reader.packed` used real Zstd frames and an in-memory pool. All 384 outputs matched the expected token order and all 128 cells of the 2N matrix matched the recorded frame requests. A separate enumeration of 10,796 layouts used N from 1 to 8, stored lengths through 128 and every valid positive prefix. All satisfied the active-frame bound. These checks measure read plans and correctness. The network timings below come from a separate experiment.
-
-## From a sample to a rank-local tensor
+## How the training path selects the rows
 
 1. **Select the stage.** [Writer._put_routes](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/src/prime_rl/transports/r3p2p/runtime.py#L156-L165) reads the shape and dtype from `RoutedExperts`. The configured `stages` give each pipeline parallel (PP) stage its ordered list of routing layers.
 2. **Cut each sample independently.** [cuts and Layout.chunks](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/src/prime_rl/transports/r3p2p/layout.py#L10-L69) set `M = cp × chunks_per_cp` and boundary i to `floor(i × T / M)`. Empty intervals are skipped. The multiplier defaults to 2. The byte stride is `stage layer count × top_k × item size`. A chunk is an address range or an independent compressed frame. There is no file per chunk.
 3. **Resolve ownership at read time.** [Reader.packed](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/src/prime_rl/transports/r3p2p/runtime.py#L453-L558) uses actual CP and PP ranks, document lengths and consumer order. [Layout.spans](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/src/prime_rl/transports/r3p2p/layout.py#L86-L98) gives byte offsets and lengths. Raw reads use exact subranges. Zstd reads whole frames, keyed by `(document, stage, chunk)`, and slices after decoding. Different ranks do not share a decoded-frame cache.
-4. **Match the model's token order.** The default `order="packed"` divides the concatenated batch into contiguous equal slices and maps padding back to repeated leading tokens. The optional `order="zigzag"` requires no extra padding and each length divisible by 2N. Changing only the reader cannot change the attention operator's ordering.
+4. **Map the packed sequence back to documents.** The [training integration](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/dev/setup/qwen36-r3-rdma/patches/mooncake-r3.patch#L34-L40) uses the reader's default `order="packed"`. It [passes the actual lengths and padding](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/dev/setup/qwen36-r3-rdma/patches/mooncake-r3.patch#L292-L295) to the reader. [packed_ranges](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/src/prime_rl/transports/r3p2p/layout.py#L24-L41) intersects one contiguous interval per rank with the documents. The separate per-document Zigzag option assigns two intervals per rank and is outside this analysis.
 
-For example, pack documents of lengths 128 and 64 with CP4. Every rank gets 48 tokens. In packed order rank 2 receives `[96,128)` from document one and `[0,16)` from document two. In per-document Zigzag it gets `[32,48)` and `[80,96)` from the first, then `[16,24)` and `[40,48)` from the second. The shape agrees but the rows differ. Unequal lengths alone do not break per-document alignment.
+A leader-based implementation can also read one copy and [scatter decoded rows](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/dev/setup/qwen36-r3-rdma/training/replay.py#L203-L216). It adds redistribution inside the training group. The direct reader instead requests the frames it needs from storage. Its duplicate payload depends on frame boundaries. These are different communication costs.
 
-## How far to split
+**Figure verification.** The six diagrams use the default packed reader and one pipeline stage. Across 96 rank calls, `Reader.packed` returned the expected token order and requested the frame counts shown. The test used real Zstd frames in an in-memory pool. It validates requests and output rows, without timing a network.
 
-[The variable-length CPU experiment](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/dev/setup/qwen36-r3-rdma/MOONCAKE.md#variable-length-cpu-results) used 512 synthetic documents of 256–512 Ki tokens, packed four at a time into 128 micro-batches. CP32 spanned four trainer hosts. These measurements use ordinary Zstd. The final column includes the randomized 150 s publication window followed by one packed read.
+## What the four-host CP32 experiment measured
 
-| Frames per stage per document | Stored GiB | Zigzag GiB read | Zigzag s | Packed s | Metadata MiB | Publish + packed s |
+The [packed CPU experiment](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/dev/setup/qwen36-r3-rdma/MOONCAKE.md#measured-zstd-cost-and-distribution) used 512 synthetic documents of 256–512 Ki tokens, four per micro-batch. The 31 interior boundaries are shared across **all four** documents in each batch. At 2N, the [recorded counts](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/dev/setup/qwen36-r3-rdma/zstd-results.json) are
+
+```text
+frames per batch       = 4 × 64 = 256
+reads per batch        = 31 × 2 + 225 × 1 = 287
+reads over 128 batches = 128 × 287 = 36,736
+shared frames          = 128 × 31 = 3,968
+```
+
+The single-document example spends all 31 boundaries on one document. In the measured workload, one batch has 256 frames. Applying 95 reads to each of the four documents would count the same boundary budget four times.
+
+| Frames per document | Stored GiB | Packed read GiB | Metadata MiB | Last publish s | Read s | Publish + read s |
 |---|---:|---:|---:|---:|---:|---:|
-| 1 | 16.70 | 534.31 | 214.63 | 77.44 | 0.14 | — |
-| 2N = 64 | 16.71 | 16.71 | 27.14 | 25.18 | 4.24 | 177.68 |
-| 3N = 96 | 16.72 | 22.29 | 28.00 | 24.91 | 6.32 | 177.79 |
-| 4N = 128 | 16.73 | 16.73 | 25.62 | 24.68 | 8.40 | 177.63 |
-| 8N = 256 | 16.76 | 16.76 | 27.01 | 24.81 | 16.72 | 177.46 |
-| 16N = 512 | 18.67 | 18.67 | 32.09 | 26.97 | 33.22 | 180.12 |
+| 1 | 16.70 | 150.00 | 0.14 | 152.02 | 77.44 | 229.46 |
+| **2N = 64** | **16.71** | **18.80** | **4.24** | **152.49** | **25.18** | **177.68** |
+| 3N = 96 | 16.72 | 18.11 | 6.32 | 152.88 | 24.91 | 177.79 |
+| 4N = 128 | 16.73 | 17.77 | 8.40 | 152.95 | 24.68 | 177.63 |
+| 8N = 256 | 16.76 | 17.28 | 16.72 | 152.65 | 24.81 | 177.46 |
+| 16N = 512 | 18.67 | 18.96 | 33.22 | 153.15 | 26.97 | 180.12 |
 
-Going from one frame to 2N cut Zigzag traffic by about 32× and read time by 7.9×. Moving from 2N to 4N saved only 0.05 s on publication plus a packed read in these single trials. At 16N, more descriptors and lower compression efficiency increased cost. **Start with 2N and test 4N if packed boundaries frequently cross frames.**
+The last column adds the time to the last publication, including the randomized 150-second arrival schedule, and one packed read. Totals use unrounded [single-frame](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/dev/setup/qwen36-r3-rdma/uncut-results.json) and [chunked](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/dev/setup/qwen36-r3-rdma/zstd-results.json) measurements. Read time includes decompression, assembly, other HTTP columns and hash checks. These are replay timings, excluding model training.
 
-Raw subrange reads have a different trade-off. One raw range and 2N raw ranges both transferred 60.49 GiB for CP32 Zigzag, taking 27.13 and 33.13 s respectively. Extra boundaries can still help placement. The synthetic expert IDs follow a compressible pattern. See the [uncut control](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/dev/setup/qwen36-r3-rdma/MOONCAKE.md#one-range-per-sample) and [per-frame results](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/dev/setup/qwen36-r3-rdma/MOONCAKE.md#measured-zstd-cost-and-distribution) before extrapolating to real traces.
+**Start with 2N for compressed replay.** Against the one-frame run, packed payload fell from 150.00 to 18.80 GiB and publication plus one read fell from 229.46 to 177.68 seconds. At 4N, metadata nearly doubled for a 0.05-second change in the total. Each configuration ran once, and some hosts changed before the [one-frame control](https://github.com/SchumiDing/prime-rl-sii/blob/aa0687d27d4e50ab45baf5e36feca011b4cf2b51/dev/setup/qwen36-r3-rdma/MOONCAKE.md#one-range-per-sample). The small differences among 2N, 4N and 8N do not establish a stable timing winner. The synthetic expert IDs compress readily. Real traces may have a different size distribution.

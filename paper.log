@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex 2026.12.16)  17 DEC 2026 11:47
+This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex 2026.12.16)  17 DEC 2026 12:37
 entering extended mode
  restricted \write18 enabled.
  file:line:error style messages enabled.
@@ -990,120 +990,180 @@ Package microtype Info: Loading generic protrusion settings for font family
 (microtype)             See the microtype manual for details.
 LaTeX Font Info:    Font shape `T1/LinuxBiolinumT-TLF/m/it' will be
 (Font)              scaled to size 9.0pt on input line 284.
+<figures/prime-rl-methods.pdf, id=188, page=3, 405.43468pt x 217.77359pt>
+File: figures/prime-rl-methods.pdf Graphic file (type pdf)
+<use figures/prime-rl-methods.pdf, page 3>
+Package pdftex.def Info: figures/prime-rl-methods.pdf , page3 used on input line 288.
+(pdftex.def)             Requested size: 241.14749pt x 129.53201pt.
+<figures/prime-rl-methods.pdf, id=189, page=4, 405.43468pt x 217.77359pt>
+File: figures/prime-rl-methods.pdf Graphic file (type pdf)
+<use figures/prime-rl-methods.pdf, page 4>
+Package pdftex.def Info: figures/prime-rl-methods.pdf , page4 used on input line 289.
+(pdftex.def)             Requested size: 241.14749pt x 129.53201pt.
  [4.4{/Users/schumi/Library/TinyTeX/texmf-dist/fonts/enc/dvips/inconsolata/i4-t1-4.enc}]
 LaTeX Font Info:    Font shape `T1/zi4/b/n' will be
-(Font)              scaled to size 9.0pt on input line 307.
+(Font)              scaled to size 9.0pt on input line 316.
 
-Overfull \hbox (6.61928pt too wide) in paragraph at lines 307--310
+Overfull \hbox (6.61928pt too wide) in paragraph at lines 316--319
 []\T1/LinuxLibertineT-TLF/b/n/9 (-20) Online per-frame \T1/zi4/b/n/9 zstd_layer_sorted \T1/LinuxLibertineT-TLF/b/n/9 (-20) pipeline. \T1/LinuxLibertineT-TLF/m/n/9 (-20) For dis-tributed
  []
 
 
-Overfull \hbox (24.37029pt too wide) in paragraph at lines 310--311
+Overfull \hbox (24.37029pt too wide) in paragraph at lines 319--320
 []\T1/LinuxLibertineT-TLF/m/it/9 (-20) Stage and to-ken par-ti-tion-ing. \T1/zi4/m/n/9 Layout.chunks \T1/LinuxLibertineT-TLF/m/n/9 (-20) and \T1/zi4/m/n/9 pack_layer_sorted
  []
 
 LaTeX Font Info:    Font shape `T1/LinuxLibertineT-TLF/m/n' will be
-(Font)              scaled to size 6.6pt on input line 311.
+(Font)              scaled to size 6.6pt on input line 320.
 LaTeX Font Info:    Font shape `T1/LinuxLibertineT-TLF/m/n' will be
-(Font)              scaled to size 5.5pt on input line 311.
+(Font)              scaled to size 5.5pt on input line 320.
 
-Overfull \hbox (5.8102pt too wide) in paragraph at lines 313--314
+Overfull \hbox (5.8102pt too wide) in paragraph at lines 322--323
 []\T1/LinuxLibertineT-TLF/m/it/9 (-20) Deduplicated rank restora-tion. \T1/zi4/m/n/9 Reader.packed \T1/LinuxLibertineT-TLF/m/n/9 (-20) dedu-pli-cates frame
  []
 
 
-Overfull \hbox (1.98758pt too wide) in paragraph at lines 313--314
+Overfull \hbox (1.98758pt too wide) in paragraph at lines 322--323
 \T1/LinuxLibertineT-TLF/m/n/9 (-20) de-com-pressed length and check-sum, runs \T1/zi4/m/n/9 unpack_layer_frame
  []
 
-[5.5]
-Overfull \hbox (11.52493pt too wide) in paragraph at lines 354--356
-\T1/LinuxLibertineT-TLF/m/n/9 (-20) four steps: (1) se-lect each PP stage's routed lay-ers from \T1/zi4/m/n/9 RoutedExperts\T1/LinuxLibertineT-TLF/m/n/9 (-20) ;
+
+Overfull \hbox (1.26079pt too wide) in paragraph at lines 331--332
+\T1/LinuxLibertineT-TLF/m/n/9 (-20) knows each doc-u-ment's length $\OML/nxlmi/m/it/9 T$ \T1/LinuxLibertineT-TLF/m/n/9 (-20) and the con-fig-ured context-parallel
  []
 
 
-Overfull \hbox (4.66452pt too wide) in paragraph at lines 354--356
-\T1/LinuxLibertineT-TLF/m/n/9 (-20) (2) par-ti-tion each sam-ple in-de-pen-dently into $\OML/nxlmi/m/it/9 M \U/ntxmia/m/it/9 = [] \LMS/ntxsy/m/n/9 ^^B []$
+Underfull \vbox (badness 1137) has occurred while \output is active []
+
+ [5.5 <./figures/prime-rl-methods.pdf> <./figures/prime-rl-methods.pdf>]
+LaTeX Font Info:    Font shape `OT1/LinuxLibertineT-TLF/sb/n' will be
+(Font)              scaled to size 7.3pt on input line 367.
+LaTeX Font Info:    Font shape `OT1/LinuxLibertineT-TLF/sb/n' will be
+(Font)              scaled to size 5.5pt on input line 367.
+LaTeX Font Info:    Font shape `T1/LinuxLibertineT-TLF/b/n' will be
+(Font)              scaled to size 7.0pt on input line 367.
+LaTeX Font Info:    Font shape `OT1/LinuxLibertineT-TLF/sb/n' will be
+(Font)              scaled to size 9.0pt on input line 374.
+LaTeX Font Info:    Font shape `OT1/LinuxLibertineT-TLF/sb/n' will be
+(Font)              scaled to size 6.6pt on input line 374.
+
+Overfull \hbox (6.55208pt too wide) in paragraph at lines 422--423
+\LMS/ntxsy/m/n/9 b\OML/nxlmi/m/it/9 iT\LMS/ntxsy/m/n/9 ù\OML/nxlmi/m/it/9 M\LMS/ntxsy/m/n/9 c$\T1/LinuxLibertineT-TLF/m/n/9 (-20) , skip-ping empty in-ter-vals. The byte stride is $[] \LMS/ntxsy/m/n/9 ^^B
  []
 
+[6.6{/Users/schumi/Library/TinyTeX/texmf-dist/fonts/enc/dvips/libertine/lbtn_fygcup.enc}]
+LaTeX Font Info:    Font shape `OT1/LinuxLibertineT-TLF/sb/n' will be
+(Font)              scaled to size 8.0pt on input line 435.
+LaTeX Font Info:    Font shape `OT1/LinuxLibertineT-TLF/sb/n' will be
+(Font)              scaled to size 6.0pt on input line 435.
+<figures/prime-rl-methods.pdf, id=251, page=5, 405.43468pt x 217.77359pt>
+File: figures/prime-rl-methods.pdf Graphic file (type pdf)
+<use figures/prime-rl-methods.pdf, page 5>
+Package pdftex.def Info: figures/prime-rl-methods.pdf , page5 used on input line 456.
+(pdftex.def)             Requested size: 241.14749pt x 129.53201pt.
+<figures/prime-rl-methods.pdf, id=252, page=6, 405.43468pt x 217.77359pt>
+File: figures/prime-rl-methods.pdf Graphic file (type pdf)
+<use figures/prime-rl-methods.pdf, page 6>
+Package pdftex.def Info: figures/prime-rl-methods.pdf , page6 used on input line 457.
+(pdftex.def)             Requested size: 241.14749pt x 129.53201pt.
 
-Overfull \hbox (1.46794pt too wide) in paragraph at lines 354--356
-\T1/LinuxLibertineT-TLF/m/n/9 (-20) match the at-ten-tion op-er-a-tor's to-ken order---either \T1/zi4/m/n/9 order="packed"
- []
-
-
-Overfull \hbox (28.94063pt too wide) in paragraph at lines 385--386
+Overfull \hbox (28.94063pt too wide) in paragraph at lines 466--467
 \T1/zi4/m/n/9 Pool.read_into \T1/LinuxLibertineT-TLF/m/n/9 (-20) per-forms syn-chro-nous batch reads and \T1/zi4/m/n/9 Reader.packed
  []
 
+<figures/prime-rl-methods.pdf, id=255, page=1, 405.43468pt x 217.77359pt>
+File: figures/prime-rl-methods.pdf Graphic file (type pdf)
+<use figures/prime-rl-methods.pdf, page 1>
+Package pdftex.def Info: figures/prime-rl-methods.pdf , page1 used on input line 497.
+(pdftex.def)             Requested size: 241.14749pt x 129.53201pt.
+<figures/prime-rl-methods.pdf, id=256, page=2, 405.43468pt x 217.77359pt>
+File: figures/prime-rl-methods.pdf Graphic file (type pdf)
+<use figures/prime-rl-methods.pdf, page 2>
+Package pdftex.def Info: figures/prime-rl-methods.pdf , page2 used on input line 498.
+(pdftex.def)             Requested size: 241.14749pt x 129.53201pt.
 
-Underfull \vbox (badness 10000) has occurred while \output is active []
+Underfull \vbox (badness 1803) has occurred while \output is active []
 
-
-Overfull \hbox (8.73856pt too wide) in paragraph at lines 456--458
+ [7.7 <./figures/prime-rl-methods.pdf> <./figures/prime-rl-methods.pdf>]
+Overfull \hbox (8.73856pt too wide) in paragraph at lines 546--548
 []\T1/LinuxLibertineT-TLF/b/n/9 (-20) Host con-fig-u-ra-tions. \T1/LinuxLibertineT-TLF/m/n/9 (-20) A host lay-out lists replica widths $\LMS/ntxsy/m/n/9 π\OML/nxlmi/m/it/9 u[]; [] ; u[]\LMS/ntxsy/m/n/9 ∫$
  []
 
-[6.6]
-LaTeX Font Info:    Font shape `OT1/LinuxLibertineT-TLF/sb/n' will be
-(Font)              scaled to size 9.0pt on input line 468.
-LaTeX Font Info:    Font shape `OT1/LinuxLibertineT-TLF/sb/n' will be
-(Font)              scaled to size 6.6pt on input line 468.
-LaTeX Font Info:    Font shape `OT1/LinuxLibertineT-TLF/sb/n' will be
-(Font)              scaled to size 5.5pt on input line 468.
+[8.8 <./figures/prime-rl-methods.pdf> <./figures/prime-rl-methods.pdf>]
+Package hyperref Info: bookmark level for unknown algorithm defaults to 0 on input line 582.
 
-Underfull \vbox (badness 4048) has occurred while \output is active []
-
-Package hyperref Info: bookmark level for unknown algorithm defaults to 0 on input line 492.
-LaTeX Font Info:    Font shape `OT1/LinuxLibertineT-TLF/sb/n' will be
-(Font)              scaled to size 8.0pt on input line 496.
-LaTeX Font Info:    Font shape `OT1/LinuxLibertineT-TLF/sb/n' will be
-(Font)              scaled to size 6.0pt on input line 496.
- [7.7{/Users/schumi/Library/TinyTeX/texmf-dist/fonts/enc/dvips/libertine/lbtn_fygcup.enc}]
-Overfull \hbox (1.33923pt too wide) in paragraph at lines 529--531
+Overfull \hbox (1.33923pt too wide) in paragraph at lines 619--621
 []\T1/LinuxLibertineT-TLF/b/n/9 (-20) Lightweight quota siz-ing and closed-loop re-fine-ment. \T1/LinuxLibertineT-TLF/m/n/9 (-20) When
  []
 
-LaTeX Font Info:    Font shape `OT1/LinuxLibertineT-TLF/sb/n' will be
-(Font)              scaled to size 7.3pt on input line 539.
 LaTeX Font Info:    Font shape `T1/zi4/m/n' will be
-(Font)              scaled to size 7.0pt on input line 543.
+(Font)              scaled to size 7.0pt on input line 633.
 
-Underfull \hbox (badness 7433) in paragraph at lines 543--544
+Underfull \hbox (badness 7433) in paragraph at lines 633--634
 []\T1/zi4/m/n/7 peer_protocols \T1/LinuxLibertineT-TLF/m/n/7 (+20) with fall-back to \T1/zi4/m/n/7 protocol \T1/LinuxLibertineT-TLF/m/n/7 (+20) in
  []
 
 
-Underfull \hbox (badness 3815) in paragraph at lines 544--545
+Underfull \hbox (badness 3815) in paragraph at lines 634--635
 []\T1/zi4/m/n/7 stages \T1/LinuxLibertineT-TLF/m/n/7 (+20) paired with per-stage \T1/zi4/m/n/7 target \T1/LinuxLibertineT-TLF/m/n/7 (+20) site(s) in
  []
 
-
-Overfull \hbox (18.47098pt too wide) in paragraph at lines 566--568
+[9.9]
+Overfull \hbox (18.47098pt too wide) in paragraph at lines 656--658
  \T1/LinuxBiolinumT-TLF/m/it/9 (-20) 3.3.1 Dis-tributed Memory-Aware Ex-pe-ri-ence Place-ment.[] \T1/LinuxLibertineT-TLF/b/n/9 (-20) Pre-placement
  []
 
-[8.8]
-Overfull \hbox (12.19914pt too wide) in paragraph at lines 605--606
+<figures/prime-rl-methods.pdf, id=332, page=13, 405.43468pt x 217.77359pt>
+File: figures/prime-rl-methods.pdf Graphic file (type pdf)
+<use figures/prime-rl-methods.pdf, page 13>
+Package pdftex.def Info: figures/prime-rl-methods.pdf , page13 used on input line 661.
+(pdftex.def)             Requested size: 241.14749pt x 129.53201pt.
+<figures/prime-rl-methods.pdf, id=333, page=14, 405.43468pt x 217.77359pt>
+File: figures/prime-rl-methods.pdf Graphic file (type pdf)
+<use figures/prime-rl-methods.pdf, page 14>
+Package pdftex.def Info: figures/prime-rl-methods.pdf , page14 used on input line 662.
+(pdftex.def)             Requested size: 241.14749pt x 129.53201pt.
+
+Overfull \hbox (12.19914pt too wide) in paragraph at lines 704--705
  \T1/LinuxBiolinumT-TLF/m/it/9 (-20) 3.3.2 Zero-Stretch Topol-ogy Graph and FIFO Di-jk-stra Rout-ing.[] \T1/LinuxLibertineT-TLF/m/n/9 (-20) AffTopo
  []
 
+[10.10 <./figures/prime-rl-methods.pdf> <./figures/prime-rl-methods.pdf>]
+<figures/prime-rl-methods.pdf, id=364, page=15, 405.43468pt x 217.77359pt>
+File: figures/prime-rl-methods.pdf Graphic file (type pdf)
+<use figures/prime-rl-methods.pdf, page 15>
+Package pdftex.def Info: figures/prime-rl-methods.pdf , page15 used on input line 708.
+(pdftex.def)             Requested size: 241.14749pt x 129.53201pt.
+<figures/prime-rl-methods.pdf, id=365, page=16, 405.43468pt x 217.77359pt>
+File: figures/prime-rl-methods.pdf Graphic file (type pdf)
+<use figures/prime-rl-methods.pdf, page 16>
+Package pdftex.def Info: figures/prime-rl-methods.pdf , page16 used on input line 709.
+(pdftex.def)             Requested size: 241.14749pt x 129.53201pt.
 
-Overfull \hbox (2.31313pt too wide) in paragraph at lines 607--609
+Overfull \hbox (2.31313pt too wide) in paragraph at lines 715--717
 []\T1/LinuxLibertineT-TLF/b/n/9 (-20) Earliest-arrival rout-ing. \T1/LinuxLibertineT-TLF/m/n/9 (-20) For an en-coded block of $\OML/nxlmi/m/it/9 b$ \T1/LinuxLibertineT-TLF/m/n/9 (-20) bytes travers-
  []
 
-
-Overfull \hbox (2.47787pt too wide) in paragraph at lines 650--652
+<figures/prime-rl-methods.pdf, id=367, page=17, 405.43468pt x 217.77359pt>
+File: figures/prime-rl-methods.pdf Graphic file (type pdf)
+<use figures/prime-rl-methods.pdf, page 17>
+Package pdftex.def Info: figures/prime-rl-methods.pdf , page17 used on input line 737.
+(pdftex.def)             Requested size: 241.14749pt x 129.53201pt.
+<figures/prime-rl-methods.pdf, id=368, page=18, 405.43468pt x 217.77359pt>
+File: figures/prime-rl-methods.pdf Graphic file (type pdf)
+<use figures/prime-rl-methods.pdf, page 18>
+Package pdftex.def Info: figures/prime-rl-methods.pdf , page18 used on input line 738.
+(pdftex.def)             Requested size: 241.14749pt x 129.53201pt.
+[11.11 <./figures/prime-rl-methods.pdf> <./figures/prime-rl-methods.pdf> <./figures/prime-rl-methods.pdf> <./figures/prime-rl-methods.pdf>]
+Overfull \hbox (2.47787pt too wide) in paragraph at lines 767--769
 \T1/LinuxLibertineT-TLF/m/n/9 (-20) met-ric bud-gets (128/96/128/64 MiB free on \T1/zi4/m/n/9 train\T1/LinuxLibertineT-TLF/m/n/9 (-20) /\T1/zi4/m/n/9 local\T1/LinuxLibertineT-TLF/m/n/9 (-20) /\T1/zi4/m/n/9 fast\T1/LinuxLibertineT-TLF/m/n/9 (-20) /\T1/zi4/m/n/9 slow\T1/LinuxLibertineT-TLF/m/n/9 (-20) ),
  []
 
-[9.9]
-<figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f290g.png, id=282, 751.608pt x 267.19252pt>
+[12.12]
+<figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f290g.png, id=407, 751.608pt x 267.19252pt>
 File: figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f290g.png Graphic file (type png)
 <use figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f290g.png>
-Package pdftex.def Info: figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f290g.png  used on input line 708.
+Package pdftex.def Info: figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f290g.png  used on input line 825.
 (pdftex.def)             Requested size: 241.14749pt x 85.72758pt.
  Processing 'acks' comment.
 \openout3 = `comment.cut'.
@@ -1111,12 +1171,6 @@ Package pdftex.def Info: figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f29
  Comment 'acks' writing to comment.cut. Straight input of comment.cut. (./comment.cut) (./paper.bbl
 LaTeX Font Info:    Font shape `T1/LinuxLibertineT-TLF/m/it' will be
 (Font)              scaled to size 7.0pt on input line 46.
-
-
-Package balance Warning: You have called \balance in second column
-(balance)                Columns might not be balanced.
-
-[10.10 <./figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f290g.png>]
 LaTeX Info: Redefining \tempurl on input line 68.
 LaTeX Info: Redefining \tempurl on input line 89.
 LaTeX Info: Redefining \tempurl on input line 100.
@@ -1164,34 +1218,31 @@ Class acmart Warning: ACM reference format is mandatory
 
 Class acmart Warning: CCS concepts are mandatory for papers over two pages.
 
-
-Overfull \vbox (1.326pt too high) has occurred while \output is active []
-
- (/Users/schumi/Library/TinyTeX/texmf-dist/tex/generic/stringenc/se-pdfdoc.def
+(/Users/schumi/Library/TinyTeX/texmf-dist/tex/generic/stringenc/se-pdfdoc.def
 File: se-pdfdoc.def 2019/11/29 v1.12 stringenc: PDFDocEncoding
 ) (/Users/schumi/Library/TinyTeX/texmf-dist/tex/generic/stringenc/se-utf8.def
 File: se-utf8.def 2019/11/29 v1.12 stringenc: UTF-8
-) [11.11] (./paper.aux)
+) [13.13 <./figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f290g.png>] (./paper.aux)
  ***********
 LaTeX2e <2026-11-01>
 L3 programming layer <2026-12-02>
  ***********
 Package rerunfilecheck Info: File `paper.out' has not changed.
-(rerunfilecheck)             Checksum: F4D934FA7BD157F4A31263472B70529E;4769.
+(rerunfilecheck)             Checksum: 99615425317C887DF9B321E0A4A593B4;4769.
  ) 
 Here is how much of TeX's memory you used:
- 22367 strings out of 468869
- 369128 string characters out of 5451323
- 869819 words of memory out of 5000000
- 50404 multiletter control sequences out of 15000+600000
- 840981 words of font info for 541 fonts, out of 8000000 for 9000
+ 22451 strings out of 468869
+ 371789 string characters out of 5451323
+ 877796 words of memory out of 5000000
+ 50455 multiletter control sequences out of 15000+600000
+ 847946 words of font info for 553 fonts, out of 8000000 for 9000
  175 hyphenation exceptions out of 8191
- 89i,17n,131p,1165b,834s stack positions out of 10000i,1000n,20000p,200000b,200000s
+ 89i,17n,131p,1165b,793s stack positions out of 10000i,1000n,20000p,200000b,200000s
 </Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/inconsolata/Inconsolata-zi4b.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/inconsolata/Inconsolata-zi4r.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/newtx/LibertineMathMI.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/newtx/LibertineMathMI5.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/newtx/LibertineMathMI7.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/newtx/LibertineMathRM.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/libertine/LinBiolinumT.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/libertine/LinBiolinumTI.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/libertine/LinLibertineT.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/libertine/LinLibertineTB.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/libertine/LinLibertineTBI.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/libertine/LinLibertineTI.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/libertine/LinLibertineTZ.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/newtx/NewTXMI.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/newtx/NewTXMI5.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/newtx/NewTXMI7.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/newtx/txexs.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/newtx/txmiaX.pfb></Users/schumi/Library/TinyTeX/texmf-dist/fonts/type1/public/newtx/txsys.pfb>
-Output written on paper.pdf (11 pages, 1295619 bytes).
+Output written on paper.pdf (13 pages, 1528638 bytes).
 PDF statistics:
- 426 PDF objects out of 1000 (max. 8388607)
- 360 compressed objects within 4 object streams
- 88 named destinations out of 1000 (max. 500000)
- 104164 words of extra memory for PDF output out of 106986 (max. 10000000)
+ 551 PDF objects out of 1000 (max. 8388607)
+ 454 compressed objects within 5 object streams
+ 103 named destinations out of 1000 (max. 500000)
+ 112416 words of extra memory for PDF output out of 128383 (max. 10000000)
 

@@ -1,14 +1,14 @@
 # Fdb version 4
-["bibtex paper"] 1797479276.99555 "paper.aux" "paper.bbl" "paper" 1797479278.05171 0
+["bibtex paper"] 1797482259.18407 "paper.aux" "paper.bbl" "paper" 1797482260.33933 0
   "./ACM-Reference-Format-citation-order.bst" 1797309484.166 94533 8dd653105cb273fa12b7806041e0b346 ""
   "./reference.bib" 1797309484.17421 4840 6ee3cf50b8db569e86805f6c4c2683d3 ""
-  "paper.aux" 1797479277.92214 15564 8ad0c58b3bc05af38cbb1650a7735d37 "pdflatex"
+  "paper.aux" 1797482260.206 20496 576ce65095ffb37efbab2cfd15013579 "pdflatex"
   (generated)
   "paper.bbl"
   "paper.blg"
   (rewritten before read)
-["pdflatex"] 1797479277.01363 "/Users/schumi/Desktop/draft-region-rl/paper.tex" "paper.pdf" "paper" 1797479278.0518 0
-  "/Users/schumi/Desktop/draft-region-rl/paper.tex" 1797479232.76687 68288 56d822a23b2220e9a583855ef2121816 ""
+["pdflatex"] 1797482259.20247 "/Users/schumi/Desktop/draft-region-rl/paper.tex" "paper.pdf" "paper" 1797482260.33942 0
+  "/Users/schumi/Desktop/draft-region-rl/paper.tex" 1797482257.90853 77822 76d4b8f2c584ba2e196946f85591a394 ""
   "/Users/schumi/Library/TinyTeX/texmf-dist/fonts/enc/dvips/inconsolata/i4-t1-4.enc" 1558214095 7693 0f2dce6d313c82989ec3a67fc24df2a0 ""
   "/Users/schumi/Library/TinyTeX/texmf-dist/fonts/enc/dvips/libertine/lbtn_25tcsq.enc" 1490131464 2921 8ca0eb0831f9bc5da080d3697cfe67bf ""
   "/Users/schumi/Library/TinyTeX/texmf-dist/fonts/enc/dvips/libertine/lbtn_76gpa5.enc" 1490131464 2933 9ad527ce78d7c5fa0a642dead095f172 ""
@@ -220,16 +220,17 @@
   "/Users/schumi/Library/TinyTeX/texmf-var/web2c/pdftex/pdflatex.fmt" 1797390917 2271204 9b8f8e0bedd673ca89a5466f3b4d869d ""
   "/Users/schumi/Library/TinyTeX/texmf.cnf" 1797390892 637 edd806fb06a89761a6034e1968af9017 ""
   "acmart.cls" 1797309484.16683 122384 1b40ed177162a4781c0876e037e8da8b ""
-  "comment.cut" 1797479277.82502 0 d41d8cd98f00b204e9800998ecf8427e "pdflatex"
+  "comment.cut" 1797482260.1151 0 d41d8cd98f00b204e9800998ecf8427e "pdflatex"
   "figures/cross-region-rl-topology.png" 1797309484.16891 446232 a4f6860a27092d4496eebb169213f8d4 ""
   "figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f290g.png" 1797309484.16938 104172 b461b9e0ee27fe1fb8f7a643169fe80e ""
+  "figures/prime-rl-methods.pdf" 1797481977.10312 113475 1be73e932f6741d0bb0ff16143b83fa2 ""
   "figures/router-replay-expert-frequency.png" 1797309484.16991 130758 fb0de9967914e6864fa83aad3f478c42 ""
   "figures/router-replay-layer-preferences.png" 1797309484.17028 81290 750d7ef89cbf0914df5bbc426ba60dba ""
   "figures/router-replay-token-overlap.png" 1797309484.17077 119638 02f399ed484bc0b3eb534d87a31e326f ""
-  "paper.aux" 1797479277.92214 15564 8ad0c58b3bc05af38cbb1650a7735d37 "pdflatex"
-  "paper.bbl" 1797479277.01173 10017 5b4bb469a49f63b86715ea3a9444d877 "bibtex paper"
-  "paper.out" 1797479277.92312 4769 f4d934fa7bd157f4a31263472b70529e "pdflatex"
-  "paper.tex" 1797479232.76687 68288 56d822a23b2220e9a583855ef2121816 ""
+  "paper.aux" 1797482260.206 20496 576ce65095ffb37efbab2cfd15013579 "pdflatex"
+  "paper.bbl" 1797482259.20032 10017 5b4bb469a49f63b86715ea3a9444d877 "bibtex paper"
+  "paper.out" 1797482260.20705 4769 99615425317c887df9b321e0a4a593b4 "pdflatex"
+  "paper.tex" 1797482257.90853 77822 76d4b8f2c584ba2e196946f85591a394 ""
   (generated)
   "comment.cut"
   "paper.aux"

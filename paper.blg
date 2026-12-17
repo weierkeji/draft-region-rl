@@ -1,0 +1,67 @@
+This is BibTeX, Version 0.99e (TeX Live 2026)
+Capacity: max_strings=200000, hash_size=200000, hash_prime=170003
+The top-level auxiliary file: paper.aux
+The style file: ACM-Reference-Format-citation-order.bst
+Reallocated singl_function (elt_size=4) to 100 items from 50.
+Reallocated singl_function (elt_size=4) to 100 items from 50.
+Reallocated wiz_functions (elt_size=4) to 6000 items from 3000.
+Database file #1: reference.bib
+Reallocated singl_function (elt_size=4) to 100 items from 50.
+Reallocated wiz_functions (elt_size=4) to 9000 items from 6000.
+Reallocated glb_str_ptr (elt_size=4) to 20 items from 10.
+Reallocated global_strs (elt_size=200001) to 20 items from 10.
+Reallocated glb_str_end (elt_size=4) to 20 items from 10.
+Reallocated singl_function (elt_size=4) to 100 items from 50.
+Warning--empty address in ma2026r3
+Warning--empty address in ruan2027aurorarl
+Warning--page numbers missing in both pages and numpages fields in ruan2027aurorarl
+Warning--empty address in mei2025real
+Warning--page numbers missing in both pages and numpages fields in mei2025real
+Warning--empty address in he2026hetrl
+Warning--empty year in nvidiaspectrum
+Warning--using n.d. in nvidiaspectrum
+Warning--empty publisher in hendrycks2021math
+Warning--empty address in hendrycks2021math
+Warning--page numbers missing in both pages and numpages fields in hendrycks2021math
+You've used 13 entries,
+            6336 wiz_defined-function locations,
+            1607 strings with 22059 characters,
+and the built_in function-call counts, 14515 in all, are:
+= -- 1448
+> -- 691
+< -- 0
++ -- 249
+- -- 243
+* -- 1179
+:= -- 1540
+add.period$ -- 60
+call.type$ -- 13
+change.case$ -- 99
+chr.to.int$ -- 13
+cite$ -- 24
+duplicate$ -- 1219
+empty$ -- 882
+format.name$ -- 279
+if$ -- 3253
+int.to.chr$ -- 2
+int.to.str$ -- 14
+missing$ -- 35
+newline$ -- 180
+num.names$ -- 91
+pop$ -- 557
+preamble$ -- 1
+purify$ -- 196
+quote$ -- 0
+skip$ -- 474
+stack$ -- 0
+substring$ -- 867
+swap$ -- 113
+text.length$ -- 0
+text.prefix$ -- 0
+top$ -- 0
+type$ -- 390
+warning$ -- 11
+while$ -- 71
+width$ -- 0
+write$ -- 321
+(There were 11 warnings)

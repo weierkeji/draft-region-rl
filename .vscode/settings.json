@@ -1,0 +1,31 @@
+{
+    "latex-workshop.latex.autoBuild.run": "onSave",
+    "latex-workshop.latex.autoBuild.interval": 0,
+    "latex-workshop.latex.outDir": "%DIR%",
+    "latex-workshop.latex.recipe.default": "first",
+    "latex-workshop.latex.recipes": [
+        {
+            "name": "latexmk (pdfLaTeX)",
+            "tools": [
+                "latexmk"
+            ]
+        }
+    ],
+    "latex-workshop.latex.tools": [
+        {
+            "name": "latexmk",
+            "command": "/bin/sh",
+            "args": [
+                "-c",
+                "export PATH=\"$HOME/Library/TinyTeX/bin/universal-darwin:$PATH\" && exec latexmk \"$@\"",
+                "latexmk",
+                "-pdf",
+                "-synctex=1",
+                "-interaction=nonstopmode",
+                "-file-line-error",
+                "-halt-on-error",
+                "%DOC%.tex"
+            ]
+        }
+    ]
+}

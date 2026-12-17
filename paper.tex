@@ -5,6 +5,11 @@
 \usepackage{balance}
 \usepackage{algorithm}
 \usepackage{algpseudocode}
+\usepackage{enumitem}
+
+% Tighten list indentation for two-column sigconf layout
+\setlist[itemize]{leftmargin=*, labelsep=0.45em, itemsep=2pt, topsep=3pt, parsep=0pt}
+\setlist[enumerate]{leftmargin=*, labelsep=0.45em, itemsep=2pt, topsep=3pt, parsep=0pt}
 
 % Copyright and Conference settings -- mostly supressed for submission
 \renewcommand\footnotetextcopyrightpermission[1]{}
@@ -82,7 +87,7 @@ In summary, this paper makes the following contributions:
   \item We characterize the three core bottlenecks of geo-distributed long-horizon and MoE RL---bidirectional R3/experience I/O, negative scaling from naive GPU expansion, and traffic distortion over non-standardized topologies (Section~\ref{sec:background}).
   \item We design \textbf{AffFlow}, a consumer-affine experience data plane that couples order-invariant, layer-major routing-trace compression with CP-native chunking and direct rank reads. On a Qwen3-30B-A3B rollout trace, our encoding reduces replay payload by 78.88\% relative to raw 16-bit traces (and 44.31\% relative to applying Zstandard directly to 8-bit traces) while preserving training reward across a 30-step run.
   \item We design \textbf{AffPlace} and \textbf{AffTopo} to jointly orchestrate trainer/rollout placement, parallelism widths, and broadcast roots alongside distributed memory-aware storage, zero-stretch graph routing, and CP-SAT broadcast trees tailored to irregular interconnects.
-  \item We implement and evaluate the components of AffRL on a heterogeneous, multi-link GPU cluster. In our Qwen3.6-35B-A3B modeling study, our synchronous planner ranks 83.3\% of layout pairs accurately, correctly avoids activating a bandwidth-constrained remote host whose extra checkpoint transfer outweighs its generation savings, and achieves 7.2\% higher end-to-end throughput than rollout-throughput-only selection using eight fewer GPUs.
+  \item We implement and evaluate the components of AffRL on a heterogeneous, multi-link GPU cluster. In our Qwen3.6-35B-A3B modeling study, our synchronous planner ranks 83.3\% of layout pairs accurately, avoids activating a bandwidth-constrained remote host whose extra checkpoint transfer outweighs its generation savings, and achieves 7.2\% higher end-to-end throughput than rollout-throughput-only selection using eight fewer GPUs.
 \end{itemize}
 
 \section{Background and Motivation}
@@ -127,7 +132,7 @@ R3 records the expert IDs selected during rollout and replays those exact select
 
 For $T$ token positions, $L$ routed layers, and $b$ bytes per expert ID, a worker emits $T L k b$ bytes of uncompressed routing metadata.
 Qwen3.5-397B-A17B, for example, selects 10 of 512 routed experts across 60 layers~\cite{qwen2026qwen35}.
-At two bytes per ID, a single 131,072-token trajectory produces 150~MiB of routing data; a batch of 512 such trajectories totals 75~GiB, occupying a 1.3~Gbps link for roughly 496~s at line rate (only partially overlapable with generation across turns).
+At two bytes per ID, a single 131,072-token trajectory produces 150~MiB of routing data; a batch of 512 such trajectories totals 75~GiB, occupying a 1.3~Gbps link for roughly 496~s at line rate, with part of the transfer overlapping generation across turns.
 
 \textbf{Producer--consumer I/O mismatch.}
 Wire volume is only half of the bottleneck.
@@ -181,7 +186,7 @@ Three structural properties stand out:
 \end{figure}
 
 \noindent\textbf{Implication.}
-Alleviating data and I/O bottlenecks requires a \emph{consumer-affine} data plane (\textbf{AffFlow}): producers should canonically reorder, transpose, and compress routing traces (Section~\ref{sec:replay-compression}), shard experience payloads directly into CP-native chunks, and expose rank-direct reads so training workers ingest only what they consume.
+Alleviating data and I/O bottlenecks requires a \emph{consumer-affine} data plane (\textbf{AffFlow}): producers reorder, transpose, and compress routing traces (Section~\ref{sec:replay-compression}), shard experience payloads directly into CP-native chunks, and expose rank-direct reads so training workers ingest only what they consume.
 
 \subsection{Motivation 2: Blindly Adding GPUs Can Degrade Throughput}
 \label{sec:motivation-scaling}
@@ -202,8 +207,8 @@ Measurements from our Qwen3.6-35B-A3B study (detailed in Section~\ref{sec:model-
   With full weight updates, however, $8\times\mathrm{TP2}$ delivers 7.2\% higher end-to-end throughput (3,885.6 vs.\ 3,624.5 output tokens/s) while using eight fewer rollout GPUs.
 \end{itemize}
 
-Beyond deciding how many rollout GPUs to activate, effective orchestration must jointly align \emph{both} roles and communication origins with hardware capabilities.
-First, deciding which nodes should host training versus rollout matters under asymmetric link bandwidth and memory ceilings, because training hosts govern gradient-sync overhead and the source of updated checkpoints.
+Beyond deciding how many rollout GPUs to activate, effective orchestration aligns \emph{both} roles and communication origins with hardware capabilities.
+First, deciding which nodes host training versus rollout matters under asymmetric link bandwidth and memory ceilings, because training hosts govern gradient-sync overhead and the source of updated checkpoints.
 Second, parallelism widths (e.g., TP widths across rollout replicas, potentially mixing layouts on the same host, alongside trainer parallelism) trade off compute efficiency, KV-cache capacity, and intra-host communication.
 Third, multi-turn agentic workloads tie request grouping to prefix-cache reuse: sending a single stray trajectory for a task to a remote replica can trigger prefix recomputation and delay the entire group.
 Finally, rooting every policy broadcast at a fixed trainer node can pin outbound weight transfers to a congested uplink when another well-connected host offers faster peering to downstream subclusters.
@@ -256,11 +261,160 @@ Table~\ref{tab:affrl-pillars} summarizes how the three bottlenecks map directly 
 \end{table}
 
 \section{System Design}
+\label{sec:design}
 
-\subsection{Modeling Synchronous RL}
+AffRL orchestrates geo-distributed RL post-training through three tightly coupled affinity layers that align data layout, role placement, and network transport with the underlying hardware and workload:
+\begin{itemize}
+  \item \textbf{AffFlow (Section~\ref{sec:affflow})} aligns rollout and R3 payload structure with the consuming trainer ranks via canonical expert-ID sorting, layer-major framing, Zstandard compression, context-parallel (CP)-native chunking, rank-direct reads, and cross-request decode overlap.
+  \item \textbf{AffPlace (Section~\ref{sec:affplace})} aligns rollout/trainer roles, parallelism widths, request quotas, and broadcast roots with heterogeneous compute, memory, and directional link capacities to minimize end-to-end step time.
+  \item \textbf{AffTopo (Section~\ref{sec:afftopo})} aligns staging and collective transfers with irregular multi-tier networks through memory-constrained distributed placement, a zero-stretch directed topology graph with FIFO Dijkstra routing, and joint OR-Tools CP-SAT broadcast scheduling.
+\end{itemize}
+
+Each \emph{site} denotes a routing and capacity domain (even co-located jobs can traverse distinct paths). At runtime, a centralized controller embedded in a custom non-HA C++ Mooncake Master coordinates registered memory pools and virtual link reservations over an authenticated control port, while bulk payload transfers move directly peer-to-peer between Transfer Engine pools. The deployment planner sits above the Master and supplies the chosen sites, parallelism layouts, quotas, and broadcast origin.
+
+% =========================================================================
+\subsection{AffFlow: Consumer-Affinity Experience Data Plane}
+\label{sec:affflow}
+
+Under Qwen3.6-35B-A3B, storing top-8 R3 expert selections across 40 routed layers in \texttt{uint8[T, 40, 8]} costs 320 bytes per token, or 160~MiB for a single 524,288-token document. Two independent design choices govern consumption latency: the \emph{byte layout} (which sets compressibility and avoids duplicate reads) and the \emph{read schedule} (which controls how much CPU decoding stalls training).
+
+\subsubsection{Layer-Major Canonical Reordering and Frame Compression}
+\label{sec:replay-compression}
+
+As established in Section~\ref{sec:replay-background}, expert order within a token's top-$k$ set does not change the MoE output when the trainer gathers router scores by expert ID, adjacent tokens reuse overlapping experts, and layer distributions diverge sharply. In the default token-major layout, consecutive tokens for the same layer sit 320 bytes apart (for Qwen3.6-35B-A3B), and identical expert sets written in different score orders (e.g., \texttt{[7,2,5]} vs.\ \texttt{[2,5,7]}) appear as distinct byte sequences.
+
+\textbf{Whole-trace encoding characteristics.}
+For offline trace analysis on Qwen3-30B-A3B (48 layers, $k=8$, IDs in $[0,127]$ fitting in one byte), sorting each token's top-$k$ IDs in ascending order, transposing from $[T,L,k]$ to $[L,T,k]$ (reducing same-layer token stride from 384 to 8 bytes), and applying Zstandard~\cite{collet2021zstandard} at level~9 yields the reductions in Table~\ref{tab:replay-sizes}. On those 128 rollouts, sorting alone yields a larger reduction than transposing alone; together they shrink the payload from 327.45 to 182.35~MiB (44.31\% fewer bytes than Zstandard-9 on the 8-bit trace, and 78.88\% fewer than NexRL's raw 16-bit trace).
+
+\begin{table}[htbp]
+  \caption{Router replay payload for 128 Qwen3-30B-A3B rollouts. ID order denotes sorting within each top-eight set.}
+  \label{tab:replay-sizes}
+  \centering
+  \begin{tabular}{@{}llllr@{}}
+    \toprule
+    ID bits & Order & Layout & Zstd level & MiB \\
+    \midrule
+    16 & Score & Token-major & Off & 863.39 \\
+     8 & Score & Token-major & Off & 431.72 \\
+     8 & Score & Token-major & 9 & 327.45 \\
+     8 & ID    & Token-major & 9 & 195.78 \\
+     8 & Score & Layer-major & 9 & 284.84 \\
+     8 & ID    & Layer-major & 9 & \textbf{182.35} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Online per-frame \texttt{zstd\_layer\_sorted} pipeline.}
+For distributed online execution, AffFlow replaces whole-trace compression with independently decodable per-chunk frames produced by four stages:
+\begin{enumerate}
+  \item \emph{Stage and token partitioning.} \texttt{Layout.chunks} and \texttt{pack\_layer\_sorted} select each pipeline-parallel (PP) stage's routed layers and split the trace along the token axis (Section~\ref{sec:cp-chunking}) so every chunk can be decoded independently.
+  \item \emph{Canonical sorting and transpose.} The sorting kernel orders only the top-$k$ IDs for each token and layer using a fixed compare-exchange network for $k=8$ (falling back to NumPy sorting for other widths), leaving the source tensor intact and outputting contiguous $[\text{stage layers}, \text{frame tokens}, k]$ rows.
+  \item \emph{Framed parallel compression.} \texttt{FrameCompressor} groups adjacent frames into bounded tasks across a per-writer thread pool (\texttt{zstd\_workers}, defaulting to 1 inline; 16 in our measured deployment). Each thread reuses a native Zstandard context at level~1 with checksums enabled and terminates each chunk with \texttt{FLUSH\_FRAME} to lower online CPU cost relative to level~9. The writer concatenates frames in logical order and forwards their exact encoded lengths to placement.
+  \item \emph{Deduplicated rank restoration.} \texttt{Reader.packed} deduplicates frame keys within each rank's read, fetches required frames, verifies decompressed length and checksum, runs \texttt{unpack\_layer\_frame} to restore token-major offsets, and slices rows into consumer order.
+\end{enumerate}
+
+\textbf{Format semantics.}
+The transpose is reversible, while canonical sorting maps \texttt{[7,2,5]} to \texttt{[2,5,7]} and preserves expert IDs and multiplicities. Since the MoE layer gathers current router scores by expert ID, replay preserves every expert--weight pair (up to floating-point reduction order). Fields tied to slot or rank positions---such as top-$p$ IDs, probabilities, and candidate logits---use ordinary Zstandard (\texttt{support\_compression="zstd"}), and \texttt{zstd\_layer\_sorted} applies when both publishers and readers enable the updated frame format.
+
+\subsubsection{CP-Native Chunking and Rank-Direct Reads}
+\label{sec:cp-chunking}
+
+A rollout writer typically knows (or estimates) the training CP degree $N$ ($N \ge 2$) without knowing final rank placement, micro-batch packing, or attention token order. AffFlow therefore follows a decoupling rule: \emph{write fixed storage boundaries at rollout time, and resolve rank ownership at read time}.
+
+Let $B$ be the size of one complete copy of a PP stage's routing payload (sum of encoded frame sizes when compressed). Table~\ref{tab:cp-read-paths} contrasts three read paths under per-document Zigzag CP, where a document splits into $2N$ equal logical segments and rank $r$ consumes segments $r$ and $2N-1-r$ in order. Fetching one whole compressed frame per document forces $N\times B$ storage reads and wastes decode work on discarded tokens. Leader-based scatter reads $B$ from storage once, but funnels the decoded tensor through rank~0, which must redistribute roughly $(N-1)/N$ of it over NVLink or the network. AffFlow's rank-direct path lets each CP rank call \texttt{Reader.packed} to fetch only its intersecting frames (ideally $B$ total across all ranks), coordinating buffer release through a collective lifetime barrier.
+
+\begin{table}[htbp]
+  \caption{Comparison of storage-read paths for $N$ context-parallel ranks over a stage payload of size $B$.}
+  \label{tab:cp-read-paths}
+  \centering
+  \footnotesize
+  \begin{tabular}{@{}p{0.27\columnwidth}p{0.18\columnwidth}p{0.46\columnwidth}@{}}
+    \toprule
+    Read path & Storage read & Extra group overhead \\
+    \midrule
+    Full-doc per rank & $N \times B$ & Every rank decodes and discards unused tokens (e.g., 1 frame/doc under Zigzag). \\
+    Rank-0 scatter & $B$ & Leader buffers the whole tensor and sends $\approx (N-1)/N$ decoded bytes to peers. \\
+    Rank-direct (AffFlow) & Ideally $B$ & Shared compressed frames may be read more than once; requires a release barrier. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Alignment and shifted-boundary bounds.}
+For frame $j$ of encoded length $b_j$ requested by distinct rank set $U_j$ (deduplicated per rank), excluding protocol headers and staging writes, the batch incurs
+\begin{equation}
+  \mathrm{Bytes}_{\mathrm{read}} = \sum_j b_j |U_j|,
+  \qquad
+  \mathrm{Bytes}_{\mathrm{dup}} = \sum_j b_j (|U_j|-1).
+  \label{eq:cp-dup-bytes}
+\end{equation}
+In per-document Zigzag, the first rank transition occurs at $1/(2N)$ of the document. A uniform grid of $M$ equal frames places a boundary there if and only if $2N \mid M$, making $M=2N$ the smallest uniform grid achieving full alignment (multiples such as $4N$ and $8N$ also align, whereas $3N$ can straddle boundaries). For example, with $N=4$ over 128 tokens (eight 16-token segments assigned to ranks \texttt{0,1,2,3,3,2,1,0}), $M=N=4$ frames issue 8 logical frame reads but decode 256 rows ($2\times$); $M=2N=8$ issues the same 8 logical reads while decoding only 128 rows ($1\times$); and $M=3N=12$ issues 16 reads and decodes 172 rows ($1.34\times$).
+
+When boundaries shift (e.g., packed variable-length batches), suppose every token belongs to one rank across at most $2N$ contiguous consumer intervals, yielding at most $C \le 2N-1$ interior ownership changes ($C \le 2N-2$ for mirrored Zigzag, where the two central intervals share rank $N-1$). Each ownership change can cut the interior of at most one frame, adding at most one consumer to it. Consequently, with $M=2N$ nonempty frames, at least one frame has a single owner (at least two under mirrored Zigzag), whereas $M=N$ provides no such guarantee. For equal-byte frames, total read volume is bounded by $B(1 + C/M)$; multiple boundaries inside a single coarse frame allow $M=N$ to exceed $2B$, and general cases with unequal compressed frame sizes or padding follow Eq.~\eqref{eq:cp-dup-bytes}.
+
+\textbf{From rollout sample to rank-local tensor.}
+AffFlow executes four steps: (1) select each PP stage's routed layers from \texttt{RoutedExperts}; (2) partition each sample independently into $M = \mathrm{cp} \times \mathrm{chunks\_per\_cp}$ (default multiplier~2) using boundaries $\lfloor iT/M \rfloor$, skipping empty intervals, where a chunk is a byte subrange (raw) or independent compressed frame (Zstandard) rather than a separate file; (3) resolve ownership at read time via \texttt{Layout.spans}, reading exact byte subranges for raw payloads or whole frames keyed by $(\text{document}, \text{stage}, \text{chunk})$ for Zstandard with post-decode slicing, where each rank decodes its fetched frames independently; and (4) match the attention operator's token order---either \texttt{order="packed"} (contiguous equal slices across concatenated batches, mapping padding to leading tokens) or \texttt{order="zigzag"} (no extra padding, lengths divisible by $2N$).
+
+\textbf{Grid granularity.}
+Table~\ref{tab:cp-grid} summarizes a CP32 variable-length CPU study (512 synthetic documents of 256--512~Ki tokens packed four per micro-batch across four trainer hosts, ordinary Zstandard). Moving from 1 frame to $2N=64$ cuts Zigzag read traffic by about $32\times$ and read time by $7.9\times$. Refining to $4N$ trims combined publication and packed-read latency by only 0.05~s, whereas $16N$ degrades both compression efficiency and descriptor overhead. AffFlow therefore defaults to $M=2N$ (\texttt{cp} $\times$ 2), probing $4N$ when packed batch boundaries frequently straddle frames. Raw subrange reads transfer 60.49~GiB for both 1 and $2N$ ranges (taking 27.13 vs.\ 33.13~s), while extra boundaries also assist memory-constrained staging in AffTopo.
+
+\begin{table*}[htbp]
+  \caption{Effect of chunk grid granularity on CP32 variable-length reads (512 synthetic documents, 4 trainer hosts, ordinary Zstandard). ``Publish + packed'' sums the randomized 150~s publication window with one packed read.}
+  \label{tab:cp-grid}
+  \centering
+  \small
+  \begin{tabular}{@{}lrrrrrr@{}}
+    \toprule
+    Frames/stage/doc & Stored (GiB) & Zigzag read (GiB) & Zigzag (s) & Packed (s) & Metadata (MiB) & Publish + packed (s) \\
+    \midrule
+    1          & 16.70 & 534.31 & 214.63 & 77.44 &  0.14 & ---    \\
+    $2N=64$    & 16.71 &  16.71 &  27.14 & 25.18 &  4.24 & 177.68 \\
+    $3N=96$    & 16.72 &  22.29 &  28.00 & 24.91 &  6.32 & 177.79 \\
+    $4N=128$   & 16.73 &  16.73 &  25.62 & 24.68 &  8.40 & 177.63 \\
+    $8N=256$   & 16.76 &  16.76 &  27.01 & 24.81 & 16.72 & 177.46 \\
+    $16N=512$  & 18.67 &  18.67 &  32.09 & 26.97 & 33.22 & 180.12 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\subsubsection{Overlapping Decode with Cross-Request Transfer}
+\label{sec:decode-overlap}
+
+Canonical sorting plus level-1 Zstandard increases raw CPU decode work relative to ordinary Zstandard. If read and decode run serially, every cycle of decompression sits on the critical path. AffFlow hides much of this latency across concurrent requests and processes at two points:
+\begin{itemize}
+  \item \emph{Publication pipeline.} Writers compress frames in the bounded \texttt{zstd\_workers} pool and publish each field once its frames finish, allowing multiple requests to encode concurrently. An optional isolated publisher process receives samples via \texttt{memfd} and a Unix socket (budgeting shared-memory handoff separately).
+  \item \emph{Trainer-side prefetch.} The trainer submits up to \texttt{reader.inflight} independent read plans (default~2, controlled independently from encoder threads) and consumes them in plan order. Because \texttt{Pool.read\_into} performs synchronous batch reads and \texttt{Reader.packed} receives the full buffer before decoding frames sequentially, overlap occurs \emph{across} independent requests and trainer ranks.
+\end{itemize}
+
+To measure overlap without double-counting concurrent workers, let $R$ be the union of read intervals across all trainer processes and $D$ the union of decode intervals on the same time base, and define $\text{overlap} = \mathrm{duration}(R\cap D)/\mathrm{duration}(D)$. Table~\ref{tab:r3-online} summarizes matched-input compression and online overlap across three 128-answer Qwen3.6-35B-A3B sets (B, C, D) using level-1 Zstandard with 16 threads and eight trainer processes. Across sets B--D, layer-major sorted framing reduces compressed size by 20.92--21.11\% relative to ordinary Zstandard; for set~C, the 0.428~GB reduction saves roughly 3.42~s on a serial 1~Gbit/s link (or 10.7~ms at 320~Gbit/s). Although summed CPU decode work rises roughly $3.3\times$, cross-request prefetch overlaps 84.93--90.73\% of decode wall time with reads (in set~C, 0.777 of 0.856~s overlaps, leaving $\sim$0.079~s exposed). In deployment, \texttt{zstd\_workers} shares host CPU budget across co-located writers, and \texttt{reader.inflight} bounds concurrent receive buffers in the pool.
+
+\begin{table*}[htbp]
+  \caption{Matched-input Qwen3.6-35B-A3B compression (decimal GB, Zstd level~1, 16 threads; savings vs.\ ordinary Zstd) and online cross-request decode overlap across eight trainer processes.}
+  \label{tab:r3-online}
+  \centering
+  \small
+  \begin{tabular}{@{}lrrrrr@{\hspace{12pt}}rrr@{}}
+    \toprule
+    & \multicolumn{5}{c}{Same-input compression (128 answers)} & \multicolumn{3}{c}{Online overlap (8 trainer ranks)} \\
+    \cmidrule(lr){2-6}\cmidrule(l){7-9}
+    Set & Raw GB & Zstd GB & Sorted GB & Fewer bytes & Decode sum (s) & Read (s) & Decode (s) & Overlap \\
+    \midrule
+    B & 2.064 & 2.012 & 1.590 & 20.95\% & 1.314 $\rightarrow$ 4.360 & 0.767 & 0.859 & 88.28\% \\
+    C & 2.079 & 2.027 & 1.599 & 21.11\% & 1.333 $\rightarrow$ 4.436 & 0.783 & 0.856 & 90.73\% \\
+    D & 2.109 & 2.054 & 1.625 & 20.92\% & 1.352 $\rightarrow$ 4.535 & 0.754 & 0.874 & 84.93\% \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+% =========================================================================
+\subsection{AffPlace: Role--Resource Affinity Control Plane}
+\label{sec:affplace}
+
+AffPlace decides which sites host training and rollout, which parallelism widths each site executes, how many responses each replica generates, and which host roots policy weight broadcasts.
+
+\subsubsection{Synchronous Rollout Planning}
 \label{sec:sync-model}
 
-A synchronous trainer waits for every response in a batch and its reward before updating the policy. Activating a rollout node can shorten that wait, but the node must receive a full copy of the policy even if it generates only one response. We use device and link profiles to estimate iteration time, as in GeoOrchestra~\cite{liu2026geoorchestra}. With the trainer fixed, our planner chooses the active rollout nodes, the tensor-parallel (TP) width of each replica, and the number of responses assigned to each replica. Table~\ref{tab:sync-notation} summarizes the notation.
+A synchronous trainer waits for every response in a batch and its reward before updating the policy. Activating a rollout host can shorten generation, yet obligates that host to receive a full policy checkpoint even if it executes only one response. Following device- and link-profiled modeling~\cite{liu2026geoorchestra}, Table~\ref{tab:sync-notation} summarizes notation for our baseline synchronous planner with fixed trainer placement.
 
 \begin{table}[htbp]
   \caption{Notation for synchronous rollout planning.}
@@ -283,46 +437,43 @@ A synchronous trainer waits for every response in a batch and its reward before 
 \end{table}
 
 \textbf{Step time.}
-We time a step from the start of one policy synchronization to the start of the next. Every placement serves the same $N$ requested responses. Before generation, the planner assigns each response the historical mean prompt length $p$ and mean output length $a$, with outputs truncated at the configured limit. Predicted throughput in output tokens per second is
+We measure a step between consecutive policy-synchronization starts. Assigning each of the $N$ responses the historical mean prompt length $p$ and truncated mean output length $a$, predicted throughput (output tokens/s) is
 \begin{equation}
   \widehat{\Theta}=\frac{Na}{S+G+R+\widehat T_{\rm train}},
-  \qquad \widehat T_{\rm train}=\tau N(p+a).
+  \qquad \widehat T_{\rm train}=\tau N(p+a),
   \label{eq:sync-throughput}
 \end{equation}
-The training cost per token, $\tau$, can be calibrated from training logs. With a fixed trainer and workload, the training term is common to all placements, so maximizing Eq.~\eqref{eq:sync-throughput} amounts to minimizing $S+G+R$.
+where $\tau$ (training cost per token) is calibrated from training logs. For a fixed trainer and workload, $\widehat T_{\rm train}$ is constant across placements, so maximizing Eq.~\eqref{eq:sync-throughput} minimizes $S+G+R$.
 
 \textbf{Replica generation time.}
-For each host $h$ and TP width $u$, we profile a whole replica at several batch sizes. At concurrency $k$, an aggregate rate of $v(k)$ output tokens/s gives $k/v(k)$ seconds to advance all $k$ responses by one token. We interpolate these times to obtain $\ell(k)$ and calibrate them on the same 32 long responses for every profile. If $\rho$ is the ratio of the short-run to long-run throughput at concurrency 32, our fitted time for a batch of $k$ responses is $t_{hu}(k)=a\,\ell(k)[1+(\rho-1)\log_{32}k]$.
-
-The concurrency limit $C_{hu}$ is the minimum of the feasible short-run concurrency, the observed long-run concurrency, and the number of long responses that fit in the key--value cache. A replica assigned $q>C_{hu}$ responses can process them in successive batches. Starting with $D_{hu}(0)=0$, we tabulate
+For each host $h$ and TP width $u$, we profile a replica at multiple batch sizes. At concurrency $k$, aggregate throughput $v(k)$ gives $k/v(k)$ seconds per decoded token; interpolating yields $\ell(k)$, calibrated on 32 long responses. Letting $\rho$ be the short-run to long-run throughput ratio at concurrency 32, a batch of $k$ responses takes $t_{hu}(k)=a\,\ell(k)[1+(\rho-1)\log_{32}k]$. With concurrency limit $C_{hu}$ (minimum of feasible short-run, observed long-run, and KV-cache-limited concurrency), a replica handling $q>C_{hu}$ responses runs successive batches via dynamic programming from $D_{hu}(0)=0$:
 \begin{equation}
   D_{hu}(q)=\min_{1\le k\le\min(q,C_{hu})}
      \bigl\{t_{hu}(k)+D_{hu}(q-k)\bigr\}.
   \label{eq:sync-batches}
 \end{equation}
-Recording the minimizing $k$ at each $q$ gives the batch sizes to execute.
 
 \textbf{Host configurations.}
-A host layout is a list of replica widths $(u_1,\ldots,u_j)$ with $\sum_i u_i\le M_h$. It can mix TP widths or leave GPUs idle. The replicas run in parallel, so the host finishes when its slowest replica finishes. Let $F_i(n)$ be the least time in which the first $i$ replicas can generate $n$ responses, with at least one response per replica. Set $F_0(0)=0$ and infeasible entries to infinity. For each feasible $n$,
+A host layout lists replica widths $(u_1,\ldots,u_j)$ with $\sum_i u_i\le M_h$ (allowing mixed TP widths or idle GPUs). Running replicas in parallel, the host finishes with its slowest replica. Letting $F_i(n)$ be the minimum time for the first $i$ replicas to generate $n$ responses (at least one per replica; $F_0(0)=0$, infeasible entries $\infty$),
 \begin{equation}
   F_i(n)=\min_{1\le q\le n}
     \max\!\bigl\{F_{i-1}(n-q),\,D_{h,u_i}(q)\bigr\}.
   \label{eq:sync-host}
 \end{equation}
-Each host candidate $c$ records a layout, its integer response split, and its batches. Its generation time is $g_{hc}=F_j(n_{hc})$. We retain the fastest candidate for each pair $(n_{hc},m_{hc})$ because candidates with the same response and GPU counts have identical transfer costs on that host. Each host also has an idle candidate with zero load and cost.
+Each host candidate $c$ stores a layout, integer response split, batch sequence, and generation time $g_{hc}=F_j(n_{hc})$. Because equal $(n_{hc},m_{hc})$ pairs share transfer costs on host $h$, we retain only the fastest candidate per pair alongside an idle candidate.
 
 \textbf{Directional transfer costs.}
-An active host receives one $W$-byte checkpoint per step and fans it out to its local replicas. In the reverse direction it sends $n_{hc}d$ bytes of responses and routing records. The corresponding link times in seconds are
+An active host receives one $W$-byte checkpoint and returns $n_{hc}d$ bytes of trajectories and routing traces. Under direct links,
 \begin{equation}
   s_{hc}=\frac{8W\,\mathbf{1}_{\{n_{hc}>0\}}}{10^9 B_h^{\rm wt}},
   \qquad
   r_{hc}=\frac{8n_{hc}d}{10^9 B_h^{\rm ret}}.
   \label{eq:sync-links}
 \end{equation}
-For the arXiv-Math workload, the return format costs $d=640(p+a-1)+4(p+a)+4a$ bytes per response, including 640 replay bytes per prediction position. A compressed format can instead use its profiled wire size. Equation~\eqref{eq:sync-links} prices inter-host transfer. Checkpoint export and replica loading also contribute to measured synchronization time.
+For uncompressed arXiv-Math traces, $d=640(p+a-1)+4(p+a)+4a$ bytes per response (640 replay bytes per prediction position); when AffFlow compression is enabled, $d$ uses the profiled encoded wire size. When AffTopo routes traffic via relays or broadcast trees, $s_{hc}$ and $r_{hc}$ are replaced by the effective tree/relay completion estimates. Checkpoint export and replica loading add fixed overheads to measured synchronization time.
 
 \textbf{Cluster-wide selection.}
-Let $\mathcal C_h$ be the candidates for host $h$, and let $x_{hc}$ select one of them. We model hosts as operating concurrently at their profiled rates within each phase. Generation, return, and synchronization can therefore have different bottleneck hosts. The planner adds the three phase times, treating generation and return as successive even when they partially overlap in execution. The resulting mixed-integer linear program (MILP) is
+Let $\mathcal C_h$ be the candidate set on host $h$ and $x_{hc}\in\{0,1\}$ select one option. Treating generation, return, and synchronization as additive phase maxima, we solve the MILP
 \begin{equation}
 \begin{aligned}
   \min_{x,G,R,S}\quad &G+R+S \\
@@ -331,11 +482,11 @@ Let $\mathcal C_h$ be the candidates for host $h$, and let $x_{hc}$ select one o
     &\sum_h\sum_{c\in\mathcal C_h} n_{hc}x_{hc}=N,\\
     &(G,R,S)\ \ge \sum_{c\in\mathcal C_h}x_{hc}(g_{hc},r_{hc},s_{hc})
        &&\forall h,\\
-    &x_{hc}\in\{0,1\},\qquad G,R,S\ge 0 .
+    &x_{hc}\in\{0,1\},\qquad G,R,S\ge 0,
 \end{aligned}
 \label{eq:sync-milp}
 \end{equation}
-The vector inequality holds componentwise. After finding the minimum time $z^\star$, we solve again with the same constraints and minimize $\sum_{h,c}m_{hc}x_{hc}$ over plans within one microsecond of $z^\star$.
+where vector inequalities hold componentwise. After obtaining optimal time $z^\star$ via HiGHS, a second solve minimizes $\sum_{h,c}m_{hc}x_{hc}$ within $z^\star + 10^{-6}$~s to eliminate unnecessary GPUs. Algorithm~\ref{alg:sync-plan} summarizes the procedure.
 
 \begin{algorithm}[htbp]
   \caption{Synchronous rollout allocation}
@@ -363,36 +514,141 @@ The vector inequality holds componentwise. After finding the minimum time $z^\st
   \end{algorithmic}
 \end{algorithm}
 
-At dispatch, the scheduler assigns each (prompt, sample index) pair to a replica with remaining quota in the plan returned by Algorithm~\ref{alg:sync-plan}. Section~\ref{sec:model-accuracy} compares the model's predictions with measured throughput.
+\subsubsection{Trainer Placement, Directional Asymmetry, and Broadcast Root Selection}
+\label{sec:role-asymmetry}
 
-\subsection{Modeling Asynchronous RL}
+Rollout-to-trainer returns and trainer-to-rollout broadcasts are structurally asymmetric and therefore require distinct plans:
+\begin{itemize}
+  \item \emph{Inbound (experience return).} Each rollout generates distinct samples, and CP/PP trainer ranks consume disjoint slices. Splitting independent encoded blocks across multiple intermediate paths improves aggregate return bandwidth without duplicating payload.
+  \item \emph{Outbound (policy broadcast).} Every active rollout site needs the \emph{exact same} policy version. Once one site receives a block, forwarding it to peers reuses the transfer and saves trainer egress.
+\end{itemize}
 
-\subsection{Compressing Router Replay Traces}
-\label{sec:replay-compression}
+\textbf{Joint trainer-site and broadcast-root generalization.}
+In our baseline empirical study (Section~\ref{sec:model-accuracy}), the trainer host and broadcast root are fixed to the tightly coupled H200 site, keeping tightly coupled training collectives (e.g., CP/EP/DP) on fast intra-site interconnects. More generally, when multiple high-speed islands are eligible to host training or seed broadcasts, AffPlace parameterizes Eq.~\eqref{eq:sync-throughput} and Eq.~\eqref{eq:sync-milp} over candidate pairs $(\mathcal{H}_{\rm train}, r_0)$, where $\mathcal{H}_{\rm train}$ specifies the trainer host set (fixing $\widehat T_{\rm train}(\mathcal{H}_{\rm train})$ and the inbound destinations) and $r_0$ specifies the broadcast root supplying policy blocks to AffTopo's tree planner (Section~\ref{sec:cpsat-broadcast}). Evaluating the resulting joint objective $\widehat{\Theta}(\mathcal{H}_{\rm train}, r_0)$ avoids pinning outbound broadcasts to a congested trainer uplink or locating training across a weak interconnect.
 
-The rollout worker first chooses an unsigned integer width that covers every expert ID in the model. For Qwen3-30B-A3B the IDs range from 0 to 127, so each fits in one byte. The worker then sorts the $k$ IDs for each token and layer in ascending order. Two tokens that select the same experts now produce identical bytes even when their routers rank those experts differently.
+\textbf{Lightweight quota sizing and closed-loop refinement.}
+When operators explore candidate site sets before running full DP profiling, AffPlace also supports a fast sizing heuristic: (1) filter layouts that fit model weights, KV capacity, context length, host staging buffers, and TP groups within fast interconnects; (2) profile each site $i$ on representative prompts for aggregate rate $v_i$, mean response length $l_i$, and startup/queue overhead $h_i$, initializing quotas $\propto v_i/l_i$; (3) binary-search the smallest common finish time $t$ satisfying $\sum_i \max\!\bigl(0, \lfloor (t-h_i)v_i/l_i \rfloor\bigr) \ge N$, trimming excess slots while preserving prompt grouping and checking tail lengths; and (4) measure every cycle boundary---last generation, last publication, trainer data waits, optimization, version transfer, and last engine ready---because an early-finishing site can still stall the step while loading weights.
 
-The worker then transposes the trace from $[T,L,k]$ to $[L,T,k]$ and applies Zstandard~\cite{collet2021zstandard} at level~9. With 48 layers and eight one-byte IDs per row, records for successive tokens in the same layer start 384 bytes apart before the transpose and eight bytes apart afterward. The compressor can now match byte strings across adjacent tokens and exploit the expert frequencies of one layer at a time. The trainer decompresses the trace, restores token-major layout, and gathers the router scores for each decoded expert set to compute its gating weights.
-
-Table~\ref{tab:replay-sizes} compares the encodings on the 128 rollouts from Section~\ref{sec:replay-background}. Sorting within a token yields a larger reduction than transposing the trace alone. Together they reduce the compressed payload from 327.45 to 182.35~MiB, or 44.31\% relative to applying Zstandard directly to the 8-bit trace. Compared with NexRL's original 16-bit trace, the complete encoding saves 78.88\% of the bytes sent.
+Table~\ref{tab:planner-config} maps AffPlace's deployment decisions to runtime configuration knobs exposed to AffFlow and AffTopo.
 
 \begin{table}[htbp]
-  \caption{Router replay payload for 128 Qwen3-30B-A3B rollouts. ID order denotes sorting within each top-eight set.}
-  \label{tab:replay-sizes}
+  \caption{Mapping AffPlace orchestration choices to runtime configuration.}
+  \label{tab:planner-config}
   \centering
-  \begin{tabular}{@{}llllr@{}}
+  \footnotesize
+  \begin{tabular}{@{}p{0.31\columnwidth}p{0.63\columnwidth}@{}}
     \toprule
-    ID bits & Order & Layout & Zstd level & MiB \\
+    Decision & Runtime configuration / mechanism \\
     \midrule
-    16 & Score & Token-major & Off & 863.39 \\
-     8 & Score & Token-major & Off & 431.72 \\
-     8 & Score & Token-major & 9 & 327.45 \\
-     8 & ID    & Token-major & 9 & 195.78 \\
-     8 & Score & Layer-major & 9 & 284.84 \\
-     8 & ID    & Layer-major & 9 & \textbf{182.35} \\
+    Transport per peer & \texttt{peer\_protocols} with fallback to \texttt{protocol} in \texttt{Pool.read\_into} (both endpoints must expose it). \\
+    Routing-layer targets & \texttt{stages} paired with per-stage \texttt{target} site(s) in \texttt{Writer.\_put\_routes}. \\
+    Non-R3 field targets & \texttt{field\_targets} in \texttt{Writer.put} (sampler support, encoder states, logits; defaults to final stage target). \\
+    Shared capacity \& graph & \texttt{MC\_R3\_CONFIG} (Master graph and site limits) and \texttt{PRL\_R3\_CONFIG} (participant config). \\
+    Weight broadcast mode & \texttt{PRL\_WEIGHT\_CONFIG} in \texttt{ArtifactPeer}: online tree (\texttt{master}) or exported CP-SAT \texttt{plan}. \\
     \bottomrule
   \end{tabular}
 \end{table}
+
+\subsubsection{Extension to Asynchronous RL}
+\label{sec:async-extension}
+
+In asynchronous RL, rollout generation and policy updates proceed without a hard per-step barrier, shifting the primary role of AffPlace from step-synchronous quota balancing to admission control and bandwidth-safe topology provisioning. The same site capacity profiles, directional link rates, and memory-checked layouts from Section~\ref{sec:sync-model} bound steady-state generation and return capacity, while prefix-group dispatch keeps co-prompt rollouts co-located for KV-cache reuse. Between periodic replanning epochs, AffTopo's dynamic per-block routing and memory-aware staging absorb transient latency and queue fluctuations as rollout and training proceed concurrently.
+
+% =========================================================================
+\subsection{AffTopo: Traffic--Topology Affinity Layer}
+\label{sec:afftopo}
+
+Host RAM is contested by rollout workloads (host KV cache, spill buffers, model weights, version deltas, completed samples), trainer workloads (optimizer state, parameter shards, offloaded activations, gradients, prefetched batches, checkpoint buffers), and in-flight relay buffers held until downstream consumers finish. AffTopo addresses three coupled subproblems: \emph{placement} (which encoded blocks fit where), \emph{routing} (which feasible path delivers a block earliest), and \emph{broadcast scheduling} (how multiple policy chunks reach every rollout site without port or memory conflicts).
+
+\subsubsection{Distributed Memory-Aware Experience Placement}
+\label{sec:mem-placement}
+
+\textbf{Pre-placement field splitting.}
+Whole-object placement overlooks fragmented nearby capacity. Consider a 96~MiB field at source $S$ targeting trainer $T$: suppose nearby relays $A$ (1,000~MiB/s) and $B$ (800~MiB/s) each have only 48~MiB free, distant relay $C$ (250~MiB/s) has 96~MiB free (two equal hops at 1~ms each), and the direct link $S\to T$ runs at 100~MiB/s with 8~ms delay. Under \texttt{Placement.dispatch} with empty queues, a single 96~MiB block cannot fit in $A$ or $B$ and falls back to $S\to C\to T$ (770~ms modeled arrival). Splitting the field into two independent 48~MiB blocks (naturally provided by AffFlow's chunking) lets both nearby pools participate via $S\to A\to T$ and $S\to B\to T$, reducing modeled final arrival to $\max(98, 122)=122$~ms under the independent-link model. The source pool holds the full published field, and the Master places writer-supplied blocks sequentially.
+
+\textbf{Hierarchical memory accounting.}
+Pool budgets equal usable host RAM minus peak concurrent non-pool workload and headroom for registration caches, transient copies, allocator fragmentation, and control processes. For pool $p$ residing on site $s$, the Master tracks active charges directly across registered Transfer Engine pools:
+\begin{equation}
+  \begin{aligned}
+    \mathrm{free}_{\rm pool}(p) &= C_p - \mathrm{active}(p), \\
+    \mathrm{free}_{\rm site}(s) &= C_s - \sum_{p'\in s}\mathrm{active}(p'), \\
+    \mathrm{usable}(p) &= \min\!\bigl(\mathrm{free}_{\rm pool}(p),\,\mathrm{free}_{\rm site}(s)\bigr)
+  \end{aligned}
+  \label{eq:mem-accounting}
+\end{equation}
+when a site ceiling $C_s$ is configured (for rank-level weight staging, budget equals $\text{capacity} - \text{occupied}$). The regular Mooncake Store allocator remains separate from these registered Transfer Engine pools. Table~\ref{tab:mem-lifecycle} traces the five-stage lifecycle.
+
+\begin{table}[htbp]
+  \caption{Lifecycle of memory-aware experience placement in the custom Mooncake Master.}
+  \label{tab:mem-lifecycle}
+  \centering
+  \footnotesize
+  \begin{tabular}{@{}p{0.20\columnwidth}p{0.73\columnwidth}@{}}
+    \toprule
+    Stage & Action and lifetime accounting \\
+    \midrule
+    Register & \texttt{new\_pool} converts \texttt{capacity\_mib} to bytes; Master records optional \texttt{site\_bytes} ceiling and per-rank weight budgets. \\
+    Plan write & Writer submits actual encoded block lengths and target sites; Master charges source, excludes relays lacking space, and charges every intermediate hop; consumer scratch is charged at read time. \\
+    Stage \& publish & \texttt{Publisher.publish} groups blocks sharing a path; intermediates pull from the preceding hop; manifest lists original and staged regions (direct routes keep bytes at source). \\
+    Consume & \texttt{Pool.read} exposes eligible originals and final staged copies; Master reserves scratch, picks one directly readable replica per range, and releases scratch upon completion. \\
+    Release & Once consumers finish, delete releases relay buffers, source registration, and write ticket (preallocated slabs may stay physically mapped). \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Transaction handling.}
+\texttt{Placement.dispatch} locks each planning transaction and rolls back byte charges and virtual queues on planning errors. If a transport failure occurs after launch and leaves a remote read in an indeterminate state, AffTopo retains the reservation rather than expiring leases on a timer, and rejects requests carrying stale Master epochs.
+
+\subsubsection{Zero-Stretch Topology Graph and FIFO Dijkstra Routing}
+\label{sec:zero-stretch-routing}
+
+AffTopo models the heterogeneous cluster as a directed graph $G=(V,E)$ calibrated from \emph{directional} measurements of every usable channel: large transfers establish effective bandwidth (converted from decimal Gbit/s to MiB/s as $\text{Gbit/s}\times 10^9/(8\times 2^{20})$), and 8~KiB probes estimate per-hop delay proxies. Rather than building an unweighted logical overlay---which can route flows unknowingly across slow WAN links multiple times (introducing latency stretch)---edges explicitly expose real transport tiers (RDMA, TCP, HTTP relays) and track virtual serialization availability $\mathrm{available}[u,v]$.
+
+\textbf{Earliest-arrival routing.}
+For an encoded block of $b$ bytes traversing edge $u\to v$ with effective bandwidth $B_{uv}$ (MiB/s), queue delay $q_{uv}$ (ms), and propagation latency $\delta_{uv}$ (ms), \texttt{Router.\_tree} computes earliest arrival times (in seconds):
+\begin{equation}
+  \begin{aligned}
+    \mathrm{start}_{uv} &= \max\!\bigl(\mathrm{arrival}[u],\, \mathrm{available}[u,v]\bigr), \\
+    \mathrm{free}_{uv}  &= \mathrm{start}_{uv} + \frac{q_{uv}}{1000} + \frac{b}{B_{uv}\cdot 2^{20}}, \\
+    \mathrm{ETA}[v]     &= \mathrm{free}_{uv} + \frac{\delta_{uv}}{1000}.
+  \end{aligned}
+  \label{eq:fifo-dijkstra}
+\end{equation}
+Because a later arrival cannot overtake an earlier one on a FIFO link, Dijkstra settles each node once in heap order starting from the source's monotonic timestamp, excluding intermediate relays with insufficient free capacity. Upon selection, $\mathrm{available}[u,v]$ advances to $\mathrm{free}_{uv}$ (serialization finish), while propagation delays only affect downstream arrival. \texttt{Router.plan} returns a single path; \texttt{Router.broadcast} retains a shared-prefix tree for multiple destinations. At read time, \texttt{Placement.\_read} compares only local/direct access to the original and final staged copy without triggering another multi-hop search.
+
+\textbf{Size-aware path selection.}
+In our measured cross-region graph, \texttt{slow}$\to$\texttt{train} offers 0.992~Gbit/s at 43.102~ms, whereas relaying via \texttt{local} traverses 9.990~Gbit/s (42.109~ms) and 320.015~Gbit/s (0.033~ms). A controlled hop through \texttt{local} eliminates congestion stretch: for a 256~MiB block, predicted transfer drops from 2,207.904 to 263.816~ms (1,944.088~ms saved), whereas for an 8~KiB message the modeled edge is only 1.019~ms (43.168 vs.\ 42.149~ms), small enough that an extra handshake can reverse it (as observed when routing $\sim$2.2~MiB of compressed top-$p$ traces). Large and small fields are therefore routed independently. Participating writers share virtual queue predictions through the Master. In online weight mode, \texttt{Placement.\_broadcast} runs Dijkstra over established channels and sizes the reusable block to the smallest participant budget, yielding a single-buffer tree under independent-link costs.
+
+\subsubsection{Joint Broadcast Trees and Scheduling via CP-SAT}
+\label{sec:cpsat-broadcast}
+
+During policy synchronization, selecting shortest-path trees per chunk in isolation fails under two real hardware constraints: (1) two outgoing edges from the same rank contend for a single transmit (TX) port, and (2) a memory-constrained relay holding chunk~0 for a downstream peer may be unable to receive chunk~1 until forwarding completes.
+
+AffTopo therefore solves policy broadcast offline via OR-Tools CP-SAT (\texttt{weight\_broadcast.solve}). Unlike fixed overlays, it selects a directed spanning tree \emph{per chunk} and schedules all chunks jointly. Dijkstra supplies a feasibility check and lower bound without fixing candidate edges. Table~\ref{tab:cpsat-model} summarizes the decision variables and constraints.
+
+\begin{table}[htbp]
+  \caption{CP-SAT formulation for joint multi-chunk policy broadcast scheduling.}
+  \label{tab:cpsat-model}
+  \centering
+  \footnotesize
+  \begin{tabular}{@{}p{0.25\columnwidth}p{0.68\columnwidth}@{}}
+    \toprule
+    Component & Formulation \\
+    \midrule
+    Parent selection & Boolean per (chunk $i$, candidate edge). Each active non-source node has exactly one incoming edge; every target must be active. \\
+    Causality & Source materializes a slice before sending; relays receive a full chunk before forwarding. Strictly positive durations rule out cycles. \\
+    Port reservation & Optional interval occupies sender TX and receiver RX for $\lceil q + \delta + \text{ser} \rceil$ in microseconds. Each rank has 1 TX and 1 RX port; same-direction intervals cannot overlap. \\
+    Memory lifetime & Source holds a chunk from first send to last completion; receiver holds from receive start to last dependent send finish. Overlapping bytes cannot exceed $\text{capacity} - \text{occupied}$. \\
+    Objective & Minimize latest delivery time across all targets. Search candidate chunk sizes (e.g., 56--256~MiB, shorter final chunk) and record solver status, lower bound, and gap. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Verification and execution.}
+An independent checker (\texttt{verify}) replays all causal dependencies, port occupancy, peak memory, and deliveries. A zero optimality gap certifies schedule optimality for that chunk size under the port and memory model. At runtime, \texttt{ArtifactPeer} accepts either \texttt{master} (online tree) or an exported CP-SAT \texttt{plan} in \texttt{PRL\_WEIGHT\_CONFIG}, or omits both to build per-buffer trees via \texttt{schedule}. The executor replays the schedule across payload windows (shortening the final window), advancing strictly on real read completions and downstream acknowledgments while using planned times for event ordering. Relays hold each registered block until the final downstream acknowledgment, and each recipient verifies file inventory and digest before committing the version. Staging budgets cover in-flight blocks separately from persistent storage for the inactive model.
+
+\textbf{Design comparison.}
+In a 433.6~MiB synthetic three-target broadcast simulation, CP-SAT reduces makespan across three memory regimes relative to direct fan-out and a fixed binomial tree (\texttt{train}$\to$\texttt{local}, \texttt{train}$\to$\texttt{fast}, \texttt{local}$\to$\texttt{slow}): under tight asymmetric budgets (128/96/128/64~MiB free on \texttt{train}/\texttt{local}/\texttt{fast}/\texttt{slow}), CP-SAT chooses 56~MiB chunks (peaks 112/56/112/56~MiB) and finishes in 451.616~ms versus 4,021.173~ms direct ($8.90\times$) and 549.672~ms fixed tree ($1.22\times$). In a four-host Mooncake TCP integration test (three updates, median publish-to-acknowledgment), scheduled trees reach 4.059~s versus 7.987~s direct ($1.97\times$), 4.132~s fixed tree, and 4.245~s online per-block tree, where publish-to-acknowledgment timing includes file I/O, checksum verification, and acknowledgment handling.
 
 \section{Implementation}
 

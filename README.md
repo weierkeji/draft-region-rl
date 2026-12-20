@@ -19,19 +19,25 @@ double-blind submission format.
 ## Building
 
 ```sh
-make          # builds paper.pdf
+make          # builds main.pdf from main.tex and tex/
+make paper.pdf  # builds the original single-file draft
 make clean    # removes all build products
 ```
 
 The Makefile is a thin wrapper around `latexmk`, so you can also call
-it directly: `latexmk -pdf paper` for a one-off build, or `latexmk
--pdf -pvc paper` to rebuild automatically on every save.
+it directly: `latexmk -pdf main` for a one-off build, or `latexmk
+-pdf -pvc main` to rebuild automatically on every save.
 
 ## Layout
 
 | File | Purpose |
 |---|---|
-| `paper.tex` | main file: document class, submission settings, title and abstract, paper body |
+| `main.tex` | document settings, title, abstract, chapter order and references |
+| `tex/*/main.tex` | chapter text and ordered subsection inputs |
+| `tex/*/*.tex` | subsection files with LaTeX Workshop root directives |
+| `prime-rl-methods/prime-rl-r3-png/` | method diagrams for the modular draft |
+| `paper.tex` | original single-file draft |
+| `background.bib` | additional sources for the modular draft |
 | `reference.bib` | bibliography |
 | `figures/` | figures; use PDF where possible and make sure fonts are embedded |
 | `acmart.cls`, `ACM-Reference-Format.bst` | pinned copies of the ACM class and bibliography style |
@@ -39,7 +45,7 @@ it directly: `latexmk -pdf paper` for a one-off build, or `latexmk
 
 ## Submission Checklist
 
-Fill in the placeholders in `paper.tex`;
+Fill in the placeholders in `main.tex`;
 - the `\title{...}` line, and 
 - the `\author{Paper \# XXX...}` line
 

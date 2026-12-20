@@ -1,0 +1,539 @@
+%%% -*-BibTeX-*-
+%%% Do NOT edit. File created by BibTeX with style
+%%% ACM-Reference-Format-citation-order.
+
+\begin{thebibliography}{43}
+
+%%% ====================================================================
+%%% NOTE TO THE USER: you can override these defaults by providing
+%%% customized versions of any of these macros before the \bibliography
+%%% command.  Each of them MUST provide its own final punctuation,
+%%% except for \shownote{} and \showURL{}.  The latter does
+%%% not use final punctuation, in order to avoid confusing it with
+%%% the Web address.
+%%%
+%%% To suppress output of a particular field, define its macro to expand
+%%% to an empty string, or better, \unskip, like this:
+%%%
+%%% \newcommand{\showURL}[1]{\unskip}   % LaTeX syntax
+%%%
+%%% \def \showURL #1{\unskip}           % plain TeX syntax
+%%%
+%%% ====================================================================
+
+\ifx \showCODEN    \undefined \def \showCODEN     #1{\unskip}     \fi
+\ifx \showISBNx    \undefined \def \showISBNx     #1{\unskip}     \fi
+\ifx \showISBNxiii \undefined \def \showISBNxiii  #1{\unskip}     \fi
+\ifx \showISSN     \undefined \def \showISSN      #1{\unskip}     \fi
+\ifx \showLCCN     \undefined \def \showLCCN      #1{\unskip}     \fi
+\ifx \shownote     \undefined \def \shownote      #1{#1}          \fi
+\ifx \showarticletitle \undefined \def \showarticletitle #1{#1}   \fi
+\ifx \showURL      \undefined \def \showURL       {\relax}        \fi
+% The following commands are used for tagged output and should be
+% invisible to TeX
+\providecommand\bibfield[2]{#2}
+\providecommand\bibinfo[2]{#2}
+\providecommand\natexlab[1]{#1}
+\providecommand\showeprint[2][]{arXiv:#2}
+\makeatletter
+\@ifundefined{NAT@parse@date}{}{\let\NAT@parse@date@orig\NAT@parse@date}
+\@ifundefined{NAT@parse@date}{}{\def\NAT@parse@date#1#2#3#4#5#6@@{\NAT@parse@date@orig#1#2#3#4#5#6@@\def\NAT@tempyear{0000}\def\NAT@tempexlab{{?}}\ifx\NAT@year\NAT@tempyear\ifx\NAT@exlab\NAT@tempexlab\def\NAT@date{[n.\,d.]}\else\edef\NAT@date{[n.\,d.]\NAT@exlab}\fi\fi}}
+\makeatother
+
+\bibitem[Liu et~al\mbox{.}(2026)]%
+        {liu2026geoorchestra}
+\bibfield{author}{\bibinfo{person}{Ting Liu}, \bibinfo{person}{Qinghua Wu}, \bibinfo{person}{Jun Zhou}, \bibinfo{person}{Yuan Sun}, \bibinfo{person}{Jingbin Yang}, \bibinfo{person}{Jinglei Pei}, \bibinfo{person}{Chen Zhang}, \bibinfo{person}{Heng Pan}, \bibinfo{person}{Zhenyu Li}, {and} \bibinfo{person}{Yunjie Liu}.} \bibinfo{year}{2026}\natexlab{}.
+\newblock \showarticletitle{{GeoOrchestra}: Orchestrating Heterogeneous Geo-Distributed Training with Network-Aware Scheduling}. In \bibinfo{booktitle}{\emph{Proceedings of the ACM SIGCOMM 2026 Conference}}. \bibinfo{publisher}{Association for Computing Machinery}, \bibinfo{address}{New York, NY, USA}, \bibinfo{pages}{1095--1108}.
+\newblock
+\href{https://doi.org/10.1145/3789240.3829136}{doi:\nolinkurl{10.1145/3789240.3829136}}
+
+
+\bibitem[Ma et~al\mbox{.}(2026)]%
+        {ma2026r3}
+\bibfield{author}{\bibinfo{person}{Wenhan Ma}, \bibinfo{person}{Hailin Zhang}, \bibinfo{person}{Liang Zhao}, \bibinfo{person}{Yifan Song}, \bibinfo{person}{Yudong Wang}, \bibinfo{person}{Fuli Luo}, {and} \bibinfo{person}{Zhifang Sui}.} \bibinfo{year}{2026}\natexlab{}.
+\newblock \showarticletitle{Stabilizing {MoE} Reinforcement Learning by Aligning Training and Inference Routers}. In \bibinfo{booktitle}{\emph{Proceedings of the 43rd International Conference on Machine Learning}} \emph{(\bibinfo{series}{Proceedings of Machine Learning Research}, Vol.~\bibinfo{volume}{306})}. \bibinfo{publisher}{PMLR}, \bibinfo{pages}{85320--85343}.
+\newblock
+\urldef\tempurl%
+\url{https://proceedings.mlr.press/v306/ma26aw.html}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Ruan et~al\mbox{.}(2027)]%
+        {ruan2027aurorarl}
+\bibfield{author}{\bibinfo{person}{Chaoyi Ruan}, \bibinfo{person}{Geng Luo}, \bibinfo{person}{Xinyi Wan}, \bibinfo{person}{Long Zhao}, \bibinfo{person}{Qinghe Wang}, \bibinfo{person}{Jiaan Zhu}, \bibinfo{person}{Duling Xu}, \bibinfo{person}{Guanbin Xu}, \bibinfo{person}{Dehui Wei}, \bibinfo{person}{Xiang Liu}, \bibinfo{person}{Cheng Li}, \bibinfo{person}{Haifeng Sun}, \bibinfo{person}{Liang Luo}, \bibinfo{person}{Congcong Miao}, {and} \bibinfo{person}{Jialin Li}.} \bibinfo{year}{2027}\natexlab{}.
+\newblock \showarticletitle{Hold On Loosely: Fast, Fault-Tolerant, and Cost-Efficient Reinforcement Learning over Decentralized Network}. In \bibinfo{booktitle}{\emph{24th USENIX Symposium on Networked Systems Design and Implementation (NSDI '27)}}. \bibinfo{publisher}{USENIX Association}.
+\newblock
+\urldef\tempurl%
+\url{https://www.usenix.org/conference/nsdi27/presentation/ruan}
+\showURL{%
+\tempurl}
+\newblock
+\shownote{To appear}.
+
+
+\bibitem[Sheng et~al\mbox{.}(2025)]%
+        {sheng2025hybridflow}
+\bibfield{author}{\bibinfo{person}{Guangming Sheng}, \bibinfo{person}{Chi Zhang}, \bibinfo{person}{Zilingfeng Ye}, \bibinfo{person}{Xibin Wu}, \bibinfo{person}{Wang Zhang}, \bibinfo{person}{Ru Zhang}, \bibinfo{person}{Yanghua Peng}, \bibinfo{person}{Haibin Lin}, {and} \bibinfo{person}{Chuan Wu}.} \bibinfo{year}{2025}\natexlab{}.
+\newblock \showarticletitle{{HybridFlow}: A Flexible and Efficient {RLHF} Framework}. In \bibinfo{booktitle}{\emph{Proceedings of the Twentieth European Conference on Computer Systems}} \emph{(\bibinfo{series}{EuroSys '25})}. \bibinfo{publisher}{Association for Computing Machinery}, \bibinfo{address}{New York, NY, USA}, \bibinfo{pages}{1279--1297}.
+\newblock
+\href{https://doi.org/10.1145/3689031.3696075}{doi:\nolinkurl{10.1145/3689031.3696075}}
+
+
+\bibitem[Mei et~al\mbox{.}(2025)]%
+        {mei2025real}
+\bibfield{author}{\bibinfo{person}{Zhiyu Mei}, \bibinfo{person}{Wei Fu}, \bibinfo{person}{Kaiwei Li}, \bibinfo{person}{Guangju Wang}, \bibinfo{person}{Huanchen Zhang}, {and} \bibinfo{person}{Yi Wu}.} \bibinfo{year}{2025}\natexlab{}.
+\newblock \showarticletitle{{ReaL}: Efficient {RLHF} Training of Large Language Models with Parameter Reallocation}. In \bibinfo{booktitle}{\emph{Proceedings of Machine Learning and Systems}}, Vol.~\bibinfo{volume}{7}. \bibinfo{publisher}{MLSys}.
+\newblock
+\urldef\tempurl%
+\url{https://proceedings.mlsys.org/paper_files/paper/2025/hash/3b3889d313ba9476c12c2d77ea66b24f-Abstract-Conference.html}
+\showURL{%
+\tempurl}
+
+
+\bibitem[He et~al\mbox{.}(2026)]%
+        {he2026hetrl}
+\bibfield{author}{\bibinfo{person}{Yongjun He}, \bibinfo{person}{Shuai Zhang}, \bibinfo{person}{Jiading Gai}, \bibinfo{person}{Xiyuan Zhang}, \bibinfo{person}{Boran Han}, \bibinfo{person}{Bernie Wang}, \bibinfo{person}{Huzefa Rangwala}, {and} \bibinfo{person}{George Karypis}.} \bibinfo{year}{2026}\natexlab{}.
+\newblock \showarticletitle{{HetRL}: Efficient Reinforcement Learning for {LLMs} in Heterogeneous Environments}. In \bibinfo{booktitle}{\emph{Proceedings of Machine Learning and Systems}}, Vol.~\bibinfo{volume}{8}. \bibinfo{publisher}{MLSys}, \bibinfo{pages}{975--996}.
+\newblock
+\urldef\tempurl%
+\url{https://proceedings.mlsys.org/paper_files/paper/2026/hash/5321b1dabcd2be188d796c21b733e8c7-Abstract-Conference.html}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{Kimi Team}(2025a)]%
+        {kimik15}
+\bibfield{author}{\bibinfo{person}{{Kimi Team}}.} \bibinfo{year}{2025}\natexlab{a}.
+\newblock \bibinfo{title}{{Kimi k1.5: Scaling Reinforcement Learning with LLMs}}.
+\newblock \bibinfo{howpublished}{arXiv:2501.12599}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2501.12599}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{Xiaomi LLM-Core Team}(2025)]%
+        {mimo7b}
+\bibfield{author}{\bibinfo{person}{{Xiaomi LLM-Core Team}}.} \bibinfo{year}{2025}\natexlab{}.
+\newblock \bibinfo{title}{{MiMo: Unlocking the Reasoning Potential of Language Model -- From Pretraining to Posttraining}}.
+\newblock \bibinfo{howpublished}{arXiv:2505.07608}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2505.07608}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Yang et~al\mbox{.}(2024)]%
+        {qwenmath}
+\bibfield{author}{\bibinfo{person}{An Yang}, \bibinfo{person}{Beichen Zhang}, \bibinfo{person}{Binyuan Hui}, {et~al\mbox{.}}} \bibinfo{year}{2024}\natexlab{}.
+\newblock \bibinfo{title}{{Qwen2.5-Math Technical Report: Toward Mathematical Expert Model via Self-Improvement}}.
+\newblock \bibinfo{howpublished}{arXiv:2409.12122}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2409.12122}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Yang et~al\mbox{.}(2025)]%
+        {qwen3report}
+\bibfield{author}{\bibinfo{person}{An Yang}, \bibinfo{person}{Anfeng Li}, \bibinfo{person}{Baosong Yang}, {et~al\mbox{.}}} \bibinfo{year}{2025}\natexlab{}.
+\newblock \bibinfo{title}{{Qwen3 Technical Report}}.
+\newblock \bibinfo{howpublished}{arXiv:2505.09388}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2505.09388}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Shao et~al\mbox{.}(2024)]%
+        {deepseekmath}
+\bibfield{author}{\bibinfo{person}{Zhihong Shao}, \bibinfo{person}{Peiyi Wang}, \bibinfo{person}{Qihao Zhu}, {et~al\mbox{.}}} \bibinfo{year}{2024}\natexlab{}.
+\newblock \bibinfo{title}{{DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models}}.
+\newblock \bibinfo{howpublished}{arXiv:2402.03300}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2402.03300}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{DeepSeek-AI}(2025a)]%
+        {deepseekr1}
+\bibfield{author}{\bibinfo{person}{{DeepSeek-AI}}.} \bibinfo{year}{2025}\natexlab{a}.
+\newblock \bibinfo{title}{{DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning}}.
+\newblock \bibinfo{howpublished}{arXiv:2501.12948}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2501.12948}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{GLM Team}(2024)]%
+        {glm4}
+\bibfield{author}{\bibinfo{person}{{GLM Team}}.} \bibinfo{year}{2024}\natexlab{}.
+\newblock \bibinfo{title}{{ChatGLM: A Family of Large Language Models from GLM-130B to GLM-4 All Tools}}.
+\newblock \bibinfo{howpublished}{arXiv:2406.12793}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2406.12793}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{Qwen Team}(2024)]%
+        {qwen25}
+\bibfield{author}{\bibinfo{person}{{Qwen Team}}.} \bibinfo{year}{2024}\natexlab{}.
+\newblock \bibinfo{title}{{Qwen2.5 Technical Report}}.
+\newblock \bibinfo{howpublished}{arXiv:2412.15115}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2412.15115}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{DeepSeek-AI}(2024a)]%
+        {deepseekv2}
+\bibfield{author}{\bibinfo{person}{{DeepSeek-AI}}.} \bibinfo{year}{2024}\natexlab{a}.
+\newblock \bibinfo{title}{{DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model}}.
+\newblock \bibinfo{howpublished}{arXiv:2405.04434}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2405.04434}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{DeepSeek-AI}(2024b)]%
+        {deepseekv3}
+\bibfield{author}{\bibinfo{person}{{DeepSeek-AI}}.} \bibinfo{year}{2024}\natexlab{b}.
+\newblock \bibinfo{title}{{DeepSeek-V3 Technical Report}}.
+\newblock \bibinfo{howpublished}{arXiv:2412.19437}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2412.19437}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Bai et~al\mbox{.}(2025)]%
+        {qwen3vl}
+\bibfield{author}{\bibinfo{person}{Shuai Bai}, \bibinfo{person}{Yuxuan Cai}, \bibinfo{person}{Ruizhe Chen}, {et~al\mbox{.}}} \bibinfo{year}{2025}\natexlab{}.
+\newblock \bibinfo{title}{{Qwen3-VL Technical Report}}.
+\newblock \bibinfo{howpublished}{arXiv:2511.21631}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2511.21631}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{Kimi Team}(2026a)]%
+        {kimi25}
+\bibfield{author}{\bibinfo{person}{{Kimi Team}}.} \bibinfo{year}{2026}\natexlab{a}.
+\newblock \bibinfo{title}{{Kimi K2.5: Visual Agentic Intelligence}}.
+\newblock \bibinfo{howpublished}{arXiv:2602.02276}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2602.02276}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{Kimi Team}(2025b)]%
+        {kimik2}
+\bibfield{author}{\bibinfo{person}{{Kimi Team}}.} \bibinfo{year}{2025}\natexlab{b}.
+\newblock \bibinfo{title}{{Kimi K2: Open Agentic Intelligence}}.
+\newblock \bibinfo{howpublished}{arXiv:2507.20534}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2507.20534}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{Kimi Team}(2026b)]%
+        {kimik3}
+\bibfield{author}{\bibinfo{person}{{Kimi Team}}.} \bibinfo{year}{2026}\natexlab{b}.
+\newblock \bibinfo{title}{{Kimi K3: Open Frontier Intelligence}}.
+\newblock \bibinfo{howpublished}{arXiv:2607.24653}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2607.24653}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{Xiaomi LLM-Core Team}(2026a)]%
+        {mimoflash}
+\bibfield{author}{\bibinfo{person}{{Xiaomi LLM-Core Team}}.} \bibinfo{year}{2026}\natexlab{a}.
+\newblock \bibinfo{title}{{MiMo-V2-Flash Technical Report}}.
+\newblock \bibinfo{howpublished}{arXiv:2601.02780}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2601.02780}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{Xiaomi LLM-Core Team}(2026b)]%
+        {mimo26}
+\bibfield{author}{\bibinfo{person}{{Xiaomi LLM-Core Team}}.} \bibinfo{year}{2026}\natexlab{b}.
+\newblock \bibinfo{title}{{MiMo-V2.6: Scaling Reinforcement Learning Towards Self-Improvement}}.
+\newblock \bibinfo{howpublished}{arXiv:2610.11959}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2610.11959}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{GLM-4.5 Team}(2025)]%
+        {glm45}
+\bibfield{author}{\bibinfo{person}{{GLM-4.5 Team}}.} \bibinfo{year}{2025}\natexlab{}.
+\newblock \bibinfo{title}{{GLM-4.5: Agentic, Reasoning, and Coding (ARC) Foundation Models}}.
+\newblock \bibinfo{howpublished}{arXiv:2508.06471}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2508.06471}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{GLM-5-Team}(2026)]%
+        {glm5}
+\bibfield{author}{\bibinfo{person}{{GLM-5-Team}}.} \bibinfo{year}{2026}\natexlab{}.
+\newblock \bibinfo{title}{{GLM-5: From Vibe Coding to Agentic Engineering}}.
+\newblock \bibinfo{howpublished}{arXiv:2602.15763}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2602.15763}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Cao et~al\mbox{.}(2026)]%
+        {qwencoder}
+\bibfield{author}{\bibinfo{person}{Ruisheng Cao}, \bibinfo{person}{Mouxiang Chen}, \bibinfo{person}{Jiawei Chen}, {et~al\mbox{.}}} \bibinfo{year}{2026}\natexlab{}.
+\newblock \bibinfo{title}{{Qwen3-Coder-Next Technical Report}}.
+\newblock \bibinfo{howpublished}{arXiv:2603.00729}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2603.00729}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{DeepSeek-AI}(2026a)]%
+        {deepseekv4}
+\bibfield{author}{\bibinfo{person}{{DeepSeek-AI}}.} \bibinfo{year}{2026}\natexlab{a}.
+\newblock \bibinfo{title}{{DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence}}.
+\newblock \bibinfo{howpublished}{arXiv:2606.19348}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2606.19348}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{DeepSeek-AI}(2026b)]%
+        {deepseekv41}
+\bibfield{author}{\bibinfo{person}{{DeepSeek-AI}}.} \bibinfo{year}{2026}\natexlab{b}.
+\newblock \bibinfo{booktitle}{\emph{{DeepSeek-V4.1-Flash}: Pushing the Limits of {KV} Cache Compression}}.
+\newblock \bibinfo{type}{{T}echnical {R}eport}. \bibinfo{institution}{DeepSeek-AI}.
+\newblock
+\urldef\tempurl%
+\url{https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/DeepSeek_V41_Tech_Report.pdf}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{Prime Intellect Team}(2025b)]%
+        {intellect3}
+\bibfield{author}{\bibinfo{person}{{Prime Intellect Team}}.} \bibinfo{year}{2025}\natexlab{b}.
+\newblock \bibinfo{title}{{INTELLECT-3: Technical Report}}.
+\newblock \bibinfo{howpublished}{arXiv:2512.16144}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2512.16144}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Zhong et~al\mbox{.}(2025)]%
+        {streamrl}
+\bibfield{author}{\bibinfo{person}{Yinmin Zhong}, \bibinfo{person}{Zili Zhang}, \bibinfo{person}{Xiaoniu Song}, {et~al\mbox{.}}} \bibinfo{year}{2025}\natexlab{}.
+\newblock \bibinfo{title}{{StreamRL: Scalable, Heterogeneous, and Elastic RL for LLMs with Disaggregated Stream Generation}}.
+\newblock \bibinfo{howpublished}{arXiv:2504.15930}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2504.15930}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Fu et~al\mbox{.}(2025)]%
+        {areal}
+\bibfield{author}{\bibinfo{person}{Wei Fu}, \bibinfo{person}{Jiaxuan Gao}, \bibinfo{person}{Xujie Shen}, \bibinfo{person}{Chen Zhu}, \bibinfo{person}{Zhiyu Mei}, \bibinfo{person}{Chuyi He}, \bibinfo{person}{Shusheng Xu}, \bibinfo{person}{Guo Wei}, \bibinfo{person}{Jun Mei}, \bibinfo{person}{Jiashu Wang}, \bibinfo{person}{Tongkai Yang}, \bibinfo{person}{Binhang Yuan}, {and} \bibinfo{person}{Yi Wu}.} \bibinfo{year}{2025}\natexlab{}.
+\newblock \bibinfo{title}{{AReaL: A Large-Scale Asynchronous Reinforcement Learning System for Language Reasoning}}.
+\newblock \bibinfo{howpublished}{arXiv:2505.24298}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2505.24298}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Qi et~al\mbox{.}(2025)]%
+        {qi2025fp16}
+\bibfield{author}{\bibinfo{person}{Penghui Qi}, \bibinfo{person}{Zichen Liu}, \bibinfo{person}{Xiangxin Zhou}, \bibinfo{person}{Tianyu Pang}, \bibinfo{person}{Chao Du}, \bibinfo{person}{Wee~Sun Lee}, {and} \bibinfo{person}{Min Lin}.} \bibinfo{year}{2025}\natexlab{}.
+\newblock \bibinfo{title}{{Defeating the Training-Inference Mismatch via FP16}}.
+\newblock \bibinfo{howpublished}{arXiv:2510.26788}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2510.26788}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Shazeer et~al\mbox{.}(2017)]%
+        {shazeer2017moe}
+\bibfield{author}{\bibinfo{person}{Noam Shazeer}, \bibinfo{person}{Azalia Mirhoseini}, \bibinfo{person}{Krzysztof Maziarz}, \bibinfo{person}{Andy Davis}, \bibinfo{person}{Quoc Le}, \bibinfo{person}{Geoffrey Hinton}, {and} \bibinfo{person}{Jeff Dean}.} \bibinfo{year}{2017}\natexlab{}.
+\newblock \bibinfo{title}{{Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer}}.
+\newblock \bibinfo{howpublished}{arXiv:1701.06538}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/1701.06538}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{NVIDIA}(2026)]%
+        {nemor3}
+\bibfield{author}{\bibinfo{person}{{NVIDIA}}.} \bibinfo{year}{2026}\natexlab{}.
+\newblock \bibinfo{booktitle}{\emph{Router Replay}}.
+\newblock
+\urldef\tempurl%
+\url{https://docs.nvidia.com/nemo/rl/guides/router-replay}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{DeepSeek-AI}(2025b)]%
+        {deepseekv32}
+\bibfield{author}{\bibinfo{person}{{DeepSeek-AI}}.} \bibinfo{year}{2025}\natexlab{b}.
+\newblock \bibinfo{title}{{DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models}}.
+\newblock \bibinfo{howpublished}{arXiv:2512.02556}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2512.02556}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{Qwen Team}(2026a)]%
+        {qwen35a3b}
+\bibfield{author}{\bibinfo{person}{{Qwen Team}}.} \bibinfo{year}{2026}\natexlab{a}.
+\newblock \bibinfo{booktitle}{\emph{{Qwen3.5-35B-A3B} Model Card}}.
+\newblock
+\urldef\tempurl%
+\url{https://huggingface.co/Qwen/Qwen3.5-35B-A3B}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Miahi and Belilovsky(2026)]%
+        {miahi2026pulse}
+\bibfield{author}{\bibinfo{person}{Erfan Miahi} {and} \bibinfo{person}{Eugene Belilovsky}.} \bibinfo{year}{2026}\natexlab{}.
+\newblock \bibinfo{title}{Understanding and Exploiting Weight Update Sparsity for Communication-Efficient Distributed {RL}}.
+\newblock \bibinfo{howpublished}{arXiv:2602.03839}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2602.03839}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{AuroraRL Project}(2026)]%
+        {auroracode}
+\bibfield{author}{\bibinfo{person}{{AuroraRL Project}}.} \bibinfo{year}{2026}\natexlab{}.
+\newblock \bibinfo{booktitle}{\emph{{AuroraRL}}}.
+\newblock
+\urldef\tempurl%
+\url{https://github.com/aurora-rl-project/aurora-rl}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{Prime Intellect Team}(2025a)]%
+        {intellect2}
+\bibfield{author}{\bibinfo{person}{{Prime Intellect Team}}.} \bibinfo{year}{2025}\natexlab{a}.
+\newblock \bibinfo{title}{{INTELLECT-2: A Reasoning Model Trained Through Globally Decentralized Reinforcement Learning}}.
+\newblock \bibinfo{howpublished}{arXiv:2505.07291}.
+\newblock
+\urldef\tempurl%
+\url{https://arxiv.org/abs/2505.07291}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{NVIDIA}(0000)]%
+        {nvidiaspectrum}
+\bibfield{author}{\bibinfo{person}{{NVIDIA}}.} \bibinfo{year}{[n.\,d.]}\natexlab{}.
+\newblock \bibinfo{booktitle}{\emph{Accelerated Ethernet Switching for {AI} and the Cloud}}.
+\newblock
+\urldef\tempurl%
+\url{https://www.nvidia.com/en-us/networking/ethernet-switching/}
+\showURL{%
+Retrieved December 11, 2026 from \tempurl}
+
+
+\bibitem[{Qwen Team}(2026b)]%
+        {qwen2026qwen35}
+\bibfield{author}{\bibinfo{person}{{Qwen Team}}.} \bibinfo{year}{2026}\natexlab{b}.
+\newblock \bibinfo{booktitle}{\emph{{Qwen3.5-397B-A17B} Model Card}}.
+\newblock
+\urldef\tempurl%
+\url{https://huggingface.co/Qwen/Qwen3.5-397B-A17B}
+\showURL{%
+\tempurl}
+
+
+\bibitem[{Qwen Team}(2025)]%
+        {qwen2025qwen3}
+\bibfield{author}{\bibinfo{person}{{Qwen Team}}.} \bibinfo{year}{2025}\natexlab{}.
+\newblock \bibinfo{booktitle}{\emph{{Qwen3-30B-A3B} Model Card}}.
+\newblock
+\urldef\tempurl%
+\url{https://huggingface.co/Qwen/Qwen3-30B-A3B}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Hendrycks et~al\mbox{.}(2021)]%
+        {hendrycks2021math}
+\bibfield{author}{\bibinfo{person}{Dan Hendrycks}, \bibinfo{person}{Collin Burns}, \bibinfo{person}{Saurav Kadavath}, \bibinfo{person}{Akul Arora}, \bibinfo{person}{Steven Basart}, \bibinfo{person}{Eric Tang}, \bibinfo{person}{Dawn Song}, {and} \bibinfo{person}{Jacob Steinhardt}.} \bibinfo{year}{2021}\natexlab{}.
+\newblock \showarticletitle{Measuring Mathematical Problem Solving With the {MATH} Dataset}. In \bibinfo{booktitle}{\emph{Proceedings of the Neural Information Processing Systems Track on Datasets and Benchmarks}}, Vol.~\bibinfo{volume}{1}.
+\newblock
+\urldef\tempurl%
+\url{https://datasets-benchmarks-proceedings.neurips.cc/paper_files/paper/2021/hash/be83ab3ecd0db773eb2dc1b0a17836a1-Abstract-round2.html}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Collet and Kucherawy(2021)]%
+        {collet2021zstandard}
+\bibfield{author}{\bibinfo{person}{Yann Collet} {and} \bibinfo{person}{Murray Kucherawy}.} \bibinfo{year}{2021}\natexlab{}.
+\newblock \bibinfo{title}{Zstandard Compression and the 'application/zstd' Media Type}.
+\newblock \bibinfo{howpublished}{RFC 8878}.
+\newblock
+\href{https://doi.org/10.17487/RFC8878}{doi:\nolinkurl{10.17487/RFC8878}}
+
+
+\end{thebibliography}

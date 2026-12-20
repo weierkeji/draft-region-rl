@@ -1,0 +1,6 @@
+% !TeX root = ../../main.tex
+\subsection{Experimental Setup}
+\label{sec:setup}
+Eight H200 GPUs train Qwen3.6-35B-A3B. For rollout, two eight-H200 hosts receive weights over RDMA (1,274.33~Gbps) and TCP (31.09~Gbps). A third eight-H200 host receives weights at 4.19~Gbps and exposes 66 of 132 streaming multiprocessors and about 80~GiB per GPU. A full update sends 70.33~GB to each active host.
+
+Each of nine layouts runs once from the same checkpoint on the same 48 arXiv-Math prompts, in order. Each of three synchronous steps samples eight responses for each of 16 prompts. From 10,420 historical responses capped at 81,920 output tokens, the planner estimates $p\approx223$ and $a\approx51{,}161$ tokens. We divide the actual output tokens from steps 2 and 3 by the elapsed time between the starts of weight synchronization after steps 1 and 3.

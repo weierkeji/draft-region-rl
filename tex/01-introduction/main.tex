@@ -1,0 +1,59 @@
+% !TeX root = ../../main.tex
+\section{Introduction}
+\label{sec:intro}
+
+Post-training with agentic and long-horizon reinforcement learning (RL) drives rapid growth in rollout inference demand.
+For each prompt, the training system typically runs multiple rollouts, each producing a multi-turn trajectory of reasoning steps, tool calls, and environment observations.
+A software engineering (SWE) agent, for example, iteratively inspects code, edits files, and runs tests over many turns, often stretching trajectories to tens of thousands or over a hundred thousand tokens.
+Training on more tasks, sampling more trajectories per task, or allowing longer horizons quickly exhausts the inference capacity available at a single site.
+
+Power, cooling, and the supply of high-end GPUs restrict cluster expansion within a single data center~\cite{liu2026geoorchestra}.
+Even when accelerators sit idle in other regions, pooling them for RL post-training couples compute across heterogeneous GPUs with heavy, bidirectional wide-area transfers.
+The trainer must broadcast updated policy checkpoints outward to rollout replicas over bandwidth-limited links, while replicas must return generated trajectories, rewards, and---for mixture-of-experts (MoE) models using Rollout Routing Replay (R3)~\cite{ma2026r3}---the expert indices chosen at every token and routed layer.
+Reducing end-to-end training time (the wall-clock time to complete a fixed number of policy updates) therefore requires coordinating inference, training, data layout, and cross-site communication together.
+
+In practice, simply attaching remote GPUs to an existing RL framework often falls short because three coupled bottlenecks dominate execution:
+\begin{itemize}
+  \item \textbf{Bidirectional data transfer and I/O bottlenecks.}
+  Under long-context MoE RL with R3, returning per-token routing traces rivals or exceeds the volume of policy synchronization itself.
+  Beyond raw link capacity, storing unsharded, token-major traces in a central staging buffer creates a producer--consumer mismatch: context-parallel (CP) training ranks must wait for deserialization, transposition, and resharding before they can ingest their local sequence slices.
+
+  \item \textbf{Blindly adding GPUs does not guarantee speedups.}
+  Extra remote GPUs reduce local queueing time, but every activated host requires a policy checkpoint transfer, emits return traffic, and increases straggler exposure.
+  Selecting nodes solely to maximize aggregate rollout throughput or splitting requests uniformly across heterogeneous replicas can therefore \emph{increase} end-to-end step time rather than shorten it.
+
+  \item \textbf{Non-standardized network topologies.}
+  Unlike homogeneous intra-cluster Fat-Trees, geo-distributed deployments stitch together disparate subclusters linked by NVLink, RoCE RDMA, campus LAN, and 1--10~Gbps WAN connections~\cite{ruan2027aurorarl}, alongside heterogeneous host memory capacities.
+  Topology-agnostic broadcasts, fixed broadcast roots, and centralized experience placement trigger redundant WAN traversals, link contention, and memory pressure on constrained nodes.
+\end{itemize}
+
+Prior RL post-training systems address only subsets of these challenges.
+HybridFlow~\cite{sheng2025hybridflow} and ReaL~\cite{mei2025real} search for device allocations and parallelization strategies prior to deployment, yet primarily target homogeneous GPU clusters with high-speed interconnects where parameter redistribution and sample return are inexpensive.
+HetRL~\cite{he2026hetrl} accounts for heterogeneous hardware and wide-area links before deployment, optimizing joint plans to minimize iteration time; however, its rollout cost model estimates completion time primarily from input/output lengths and microbatch counts.
+It does not capture multi-turn timing variations caused by tool latency and prefix-cache reuse, the I/O cost of routing-replay ingestion, or topology-aware broadcast tree construction and root selection.
+AuroraRL~\cite{ruan2027aurorarl} reduces outbound policy synchronization cost via sparse weight deltas and intra-region forwarding while dispatching requests by recent generation throughput.
+Because it assumes that returning rollout samples produces negligible traffic, it focuses primarily on trainer-to-rollout weight distribution and overlooks MoE R3 payloads, grouping effects on prefix reuse, memory-aware experience placement, and joint trainer--rollout role optimization.
+
+We observe that these limitations share a single root cause: existing geo-distributed RL stacks decouple \emph{how experience data is laid out}, \emph{which roles run on which resources}, and \emph{how traffic traverses the physical network}.
+We present \textbf{AffRL}, an affinity-aware data and resource orchestration system for geo-distributed RL that aligns all three planes around workload and cluster structure:
+\begin{itemize}
+  \item \textbf{AffFlow (Consumer-Affinity Experience Data Plane).}
+  AffFlow shapes rollout and R3 payloads directly for the consuming trainer.
+  Exploiting the permutation invariance, adjacent-token expert reuse, and layer-skewed frequencies of MoE routing traces, it reorders and transposes expert IDs prior to lossless compression, partitions trajectories into CP-native chunks aligned with the trainer's sequence sharding, and enables direct rank-level reads to eliminate centralized gather--reshard--scatter I/O bottlenecks.
+
+  \item \textbf{AffPlace (Role--Resource Affinity Control Plane).}
+  AffPlace jointly models both rollout and training phases under heterogeneous compute, memory capacity, and directional link bandwidth.
+  Rather than maximizing standalone rollout throughput or fixing a static root, it chooses active rollout and trainer nodes, selects each node's parallelism configuration, and designates the policy broadcast root to minimize end-to-end step time.
+
+  \item \textbf{AffTopo (Traffic--Topology Affinity Layer).}
+  AffTopo adapts storage and collective transfers to irregular, multi-tier networks.
+  It combines distributed, memory-aware experience placement with a zero-stretch communication graph abstraction and a constraint-programming (CP-SAT) solver that constructs topology-aware policy broadcast trees across heterogeneous intra- and inter-region links.
+\end{itemize}
+
+In summary, this paper makes the following contributions:
+\begin{itemize}
+  \item We characterize the three core bottlenecks of geo-distributed long-horizon and MoE RL---bidirectional R3/experience I/O, negative scaling from naive GPU expansion, and traffic distortion over non-standardized topologies (Section~\ref{sec:motivation}).
+  \item We design \textbf{AffFlow}, a consumer-affine experience data plane that couples order-invariant, layer-major routing-trace compression with CP-native chunking and direct rank reads. On a Qwen3-30B-A3B rollout trace, our encoding reduces replay payload by 78.88\% relative to raw 16-bit traces (and 44.31\% relative to applying Zstandard directly to 8-bit traces) while preserving training reward across a 30-step run.
+  \item We design \textbf{AffPlace} and \textbf{AffTopo} to jointly orchestrate trainer/rollout placement, parallelism widths, and broadcast roots alongside distributed memory-aware storage, zero-stretch graph routing, and CP-SAT broadcast trees tailored to irregular interconnects.
+  \item We implement and evaluate the components of AffRL on a heterogeneous, multi-link GPU cluster. In our Qwen3.6-35B-A3B modeling study, our synchronous planner ranks 83.3\% of layout pairs accurately, avoids activating a bandwidth-constrained remote host whose extra checkpoint transfer outweighs its generation savings, and achieves 7.2\% higher end-to-end throughput than rollout-throughput-only selection using eight fewer GPUs.
+\end{itemize}

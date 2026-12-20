@@ -1,0 +1,3 @@
+% !TeX root = ../../main.tex
+\subsection{Planner Scalability Analysis}
+Each retained host configuration contributes one binary variable to Eq.~\eqref{eq:sync-milp}. The three-host, 128-response instance has 999 nonempty cluster layouts and yields 1,536 host configurations. After candidate generation, HiGHS took 0.15~s on CPU to certify the minimum predicted time and 0.02~s for the GPU-count tie-break.

@@ -1,0 +1,28 @@
+% !TeX root = ../../main.tex
+\section{Motivation}
+\label{sec:motivation}
+
+Figure~\ref{fig:cross-region-topology} illustrates how the RL training loop spans a geo-distributed cluster composed of three homogeneous GPU subclusters: H200 training and rollout nodes in Region~A connected over 200~Gbps RoCE RDMA, H100 rollout nodes reached over a 30~Gbps LAN, and L40S rollout nodes in Region~B connected over a 1~Gbps WAN.
+
+\begin{figure}[htbp]
+  \centering
+  % The source PNG includes its own caption and notes below the topology.
+  \includegraphics[trim=18bp 101bp 18bp 10bp,clip,width=\columnwidth]{figures/cross-region-rl-topology.png}
+  \caption{Cross-region RL training with multiple homogeneous GPU subclusters, with fast interconnects within subclusters but slower interconnects across them.}
+  \Description{Region A contains H200 training and rollout nodes connected by 200 Gbps RoCE RDMA. H100 rollout nodes reach the trainer over a 30 Gbps LAN. Region B contains L40S rollout nodes connected to Region A by a 1 Gbps WAN. Asterisks mark NVLink-equipped hosts. Node and GPU counts are illustrative.}
+  \label{fig:cross-region-topology}
+\end{figure}
+
+Such deployments exhibit pronounced \textbf{compute heterogeneity} and \textbf{network heterogeneity}.
+On the compute side, different GPU generations generate tokens at substantially different rates, and GPU memory capacity caps how many long sequences each worker can keep in flight concurrently~\cite{he2026hetrl}.
+On the network side, the inter-region link in Figure~\ref{fig:cross-region-topology} provides 1~Gbps, whereas intra-datacenter Ethernet switches support 10--800~Gbps per port~\cite{nvidiaspectrum}.
+Even at line rate, transmitting a single 16~GB BF16 checkpoint for an 8B-parameter model across a 1~Gbps WAN link takes 128~s.
+Combined, these mismatches severely degrade unmodified RL systems: He et al.~\cite{he2026hetrl} reported up to a $4.99\times$ slowdown for verl relative to HetRL in synchronous RL across A100, L40S, and L4 GPUs linked by emulated wide-area networks.
+
+We examine three bottlenecks that arise in this setting.
+
+\input{tex/03-motivation/data-transfer}
+
+\input{tex/03-motivation/scaling}
+
+\input{tex/03-motivation/topology}

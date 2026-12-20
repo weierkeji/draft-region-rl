@@ -285,8 +285,8 @@ As established in Section~\ref{sec:replay-background}, expert order within a tok
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[page=3,width=\columnwidth]{figures/prime-rl-methods.pdf}\par\smallskip
-  \includegraphics[page=4,width=\columnwidth]{figures/prime-rl-methods.pdf}
+  \includegraphics[page=3,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}\par\smallskip
+  \includegraphics[page=4,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}
   \caption{R3 encoding for batch C. Token-major storage separates successive rows of the same layer by 320 bytes (top). Sorting expert IDs and grouping rows by layer reduces the Zstd payload from 2.027 to 1.599~GB (bottom).}
   \Description{Two permutations of the same three expert IDs become identical adjacent rows after sorting and transposition. Each chunk is compressed independently.}
   \label{fig:r3-codec}
@@ -351,8 +351,17 @@ Under the default \texttt{order="packed"} execution path, a packed sequence is p
 \textbf{Why $N$ chunks leave little margin against misalignment.}
 Consider a 128-token target document preceded by four leading tokens from an earlier document. The packed sequence has length 132, assigning 33 tokens to each of $N=4$ ranks; subtracting the four leading tokens places the three internal boundaries at positions 29, 62, and 95 within the target. With $M=N=4$ frames (cuts at 32, 64, and 96), each boundary falls inside a distinct frame ($F_0$, $F_1$, and $F_2$). Three frames are read twice and $F_3$ once, decoding $(3\times 2 + 1)\times 32 = 224$ rows for 128 useful rows. In the analogous CP32 case, 31 of 32 frames are shared across two ranks.
 
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[page=7,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}\par\smallskip
+  \includegraphics[page=8,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}
+  \caption{CP4 reads with four leading tokens. Three frames are shared on both grids. Halving frame width from 32 tokens (top) to 16 (bottom) reduces duplicate rows from 96 to 48.}
+  \Description{Cuts at tokens 29, 62, and 95 give seven reads for four frames and eleven for eight frames. Only F1, F3, and F5 have two readers on the finer grid.}
+  \label{fig:cp-aligned}
+\end{figure}
+
 \textbf{Why AffFlow starts at $M = 2N$.}
-Keeping the same CP4 boundaries (29, 62, and 95) while halving frame width to $M=2N=8$ moves the cuts into $F_1$, $F_3$, and $F_5$, leaving the other five frames with a single reader each. Frame requests increase from 7 to 11, while duplicate decoded rows drop from 96 to 48 (Table~\ref{tab:cp4-layouts}).
+Keeping the same CP4 boundaries (29, 62, and 95) while halving frame width to $M=2N=8$ moves the cuts into $F_1$, $F_3$, and $F_5$, leaving the other five frames with a single reader each. Frame requests increase from 7 to 11, while duplicate decoded rows drop from 96 to 48 (Figure~\ref{fig:cp-aligned}, Table~\ref{tab:cp4-layouts}).
 
 \begin{table}[htbp]
   \caption{Frame reads and decoded rows for a 128-token target document with 4 leading tokens under CP4 (internal cuts at 29, 62, and 95).}
@@ -381,7 +390,18 @@ More generally, for a full document processed in one pass with no repeated paddi
 At $M = 2N$, at most $N-1$ frames are shared (strictly fewer than half) and at least $N+1$ frames have a single reader. For equal-size frames, the worst-case read factor is $(3N-1)/(2N) = 1.5 - 1/(2N)$, compared to $2 - 1/N$ at $M = N$. Among integer multiples of $N$ exposed by \texttt{chunks\_per\_cp}, $2N$ is the smallest grid that keeps shared frames below half under misalignment, while finer grids ($4N$, $8N$) trade smaller crossed regions for higher request and metadata counts.
 
 \textbf{Alternating pattern and CP32 worked example.}
-With two frames per rank on average, small offsets often place cuts in every other frame. In the CP4 example above, shifting the four extra tokens from before the target to after it moves cuts from $(29,62,95)$ to $(33,66,99)$ and shifts the per-frame reader vector from \texttt{1\,2\,1\,2\,1\,2\,1\,1} to \texttt{1\,1\,2\,1\,2\,1\,2\,1}; both patterns total 11 reads because only three internal boundaries exist.
+With two frames per rank on average, small offsets often place cuts in every other frame (Figure~\ref{fig:cp-shift}). In the CP4 example above, shifting the four extra tokens from before the target to after it moves cuts from $(29,62,95)$ to $(33,66,99)$ and shifts the per-frame reader vector from \texttt{1\,2\,1\,2\,1\,2\,1\,1} to \texttt{1\,1\,2\,1\,2\,1\,2\,1}; both patterns total 11 reads because only three internal boundaries exist.
+
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[page=9,width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}\hfill
+  \includegraphics[page=10,width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}\par\smallskip
+  \includegraphics[page=11,width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}\hfill
+  \includegraphics[page=12,width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}
+  \caption{Frame sharing under packed CP. Moving four tokens from before to after the target shifts the shared frames (top left). At CP32, 31 of 64 frames have two readers (top right). Finer grids reduce duplicate rows (bottom left), and packing offsets determine which rank boundaries align with frame edges (bottom right).}
+  \Description{At CP4, four leading tokens give F1, F3, and F5 two readers. Four trailing tokens instead give F2, F4, and F6 two readers. The CP32 example requires 95 reads.}
+  \label{fig:cp-shift}
+\end{figure*}
 
 Scaling to CP32, placing 64 leading tokens before a 524,288-token document assigns $(524{,}288+64)/32 = 16{,}386$ tokens to each rank, placing boundary $i$ ($1 \le i \le 31$) at $16{,}386i - 64$ in target coordinates. With $M=2N=64$ frames of 8,192 rows each, cuts run from 16,322 (inside $F_1$) through 507,902 (inside $F_{61}$): all 31 odd frames $F_1, F_3, \dots, F_{61}$ have two readers, while the 32 even frames plus $F_{63}$ have one each. The target therefore issues $31\times 2 + 33 = 95$ whole-frame reads and decodes 778,240 rows---253,952 duplicate rows, or 48.44\% of one copy ($1.484375\times$ total). At $M=N=32$, 31 frames are read twice and one once (63 reads, 1,032,192 rows, or $1.96875\times$).
 
@@ -453,8 +473,8 @@ Figure~\ref{fig:r3-prefetch} compares serial execution with prefetching the next
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[page=5,width=\columnwidth]{figures/prime-rl-methods.pdf}\par\smallskip
-  \includegraphics[page=6,width=\columnwidth]{figures/prime-rl-methods.pdf}
+  \includegraphics[page=5,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}\par\smallskip
+  \includegraphics[page=6,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}
   \caption{Serial reads and decoding (top) versus two requests in flight (bottom). The idealized schedule saves two slots across three requests. In run~C, reads overlap 0.777 of 0.856~s of decode wall time.}
   \Description{The trainer fetches B while decoding A, then fetches C while decoding B. Only 0.079 seconds of decoding fall outside read intervals in run C.}
   \label{fig:r3-prefetch}
@@ -494,8 +514,8 @@ AffPlace decides which sites host training and rollout, which parallelism widths
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[page=1,width=\columnwidth]{figures/prime-rl-methods.pdf}\par\smallskip
-  \includegraphics[page=2,width=\columnwidth]{figures/prime-rl-methods.pdf}
+  \includegraphics[page=1,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}\par\smallskip
+  \includegraphics[page=2,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}
   \caption{Rollout allocation across three hosts. The H200/L40S deployment (top) assigns 52, 52, and 24 answers (bottom). The cycle rates below the allocation come from a separate H200 study with a resource-limited third host.}
   \Description{Each host runs four TP2 replicas. Each local and fast replica generates 13 answers, and each slow replica generates six. In the H200 study, adding eight GPUs raises aggregate throughput by 5.14 percent but lowers throughput per GPU.}
   \label{fig:rollout-sites}
@@ -658,8 +678,8 @@ Whole-object placement overlooks fragmented nearby capacity. Consider a 96~MiB f
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[page=13,width=\columnwidth]{figures/prime-rl-methods.pdf}\par\smallskip
-  \includegraphics[page=14,width=\columnwidth]{figures/prime-rl-methods.pdf}
+  \includegraphics[page=13,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}\par\smallskip
+  \includegraphics[page=14,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}
   \caption{Relay capacity and field placement. Only relay C can hold the entire 96~MiB field (top). Two 48~MiB blocks fit on A and B and travel concurrently (bottom), reducing modeled arrival time from 770 to 122~ms.}
   \Description{The two independent paths take 98 and 122 milliseconds. The slower path determines when the trainer has both blocks.}
   \label{fig:relay-placement}
@@ -705,8 +725,8 @@ AffTopo models the heterogeneous cluster as a directed graph $G=(V,E)$ calibrate
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[page=15,width=\columnwidth]{figures/prime-rl-methods.pdf}\par\smallskip
-  \includegraphics[page=16,width=\columnwidth]{figures/prime-rl-methods.pdf}
+  \includegraphics[page=15,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}\par\smallskip
+  \includegraphics[page=16,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}
   \caption{Block size and queueing change route costs. Relaying through \texttt{local} saves about 1~ms for 8~KiB and 1.94~s for 256~MiB (top). A 100~ms queue at \texttt{local} makes \texttt{fast} the earliest route for the next large block (bottom).}
   \Description{For 256 MiB the local path takes 263.8 milliseconds before queueing and 363.8 milliseconds after queueing. The alternative through fast takes 333.6 milliseconds.}
   \label{fig:fifo-routes}
@@ -734,8 +754,8 @@ During policy synchronization, selecting shortest-path trees per chunk in isolat
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[page=17,width=\columnwidth]{figures/prime-rl-methods.pdf}\par\smallskip
-  \includegraphics[page=18,width=\columnwidth]{figures/prime-rl-methods.pdf}
+  \includegraphics[page=17,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}\par\smallskip
+  \includegraphics[page=18,width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf}
   \caption{Broadcasting 433.6~MiB to three targets. Direct sends share one transmit port, and a 64~MiB relay cannot buffer two 56~MiB chunks (top). CP-SAT schedules different trees for successive chunks under these limits (bottom).}
   \Description{In the limited-memory simulation the scheduled broadcast takes 451.616 milliseconds, compared with 549.672 for a fixed tree and 4,021.173 for direct fan-out.}
   \label{fig:broadcast-trees}

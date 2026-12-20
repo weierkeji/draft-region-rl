@@ -1,0 +1,66 @@
+% !TeX root = ../../main.tex
+\subsection{Data Transfer and I/O Bottlenecks}
+\label{sec:replay-background}
+
+A full weight update scales with the model size, whereas the return traffic grows with the number and length of trajectories. For long MoE rollouts, the expert IDs alone can exceed the size of a policy update.
+
+\textbf{Why R3 creates substantial return traffic.}
+At each routed layer, R3 records the top $k$ expert IDs for every token. During replay, the trainer looks up its own gating scores by expert ID, so gradients still flow through the router~\cite{ma2026r3}. The order of the recorded IDs does not affect this lookup.
+
+For $T$ token positions, $L$ routed layers, and $b$ bytes per expert ID, a worker emits $T L k b$ bytes of uncompressed routing metadata.
+Qwen3.5-397B-A17B, for example, selects 10 of 512 routed experts across 60 layers~\cite{qwen2026qwen35}.
+At two bytes per ID, a single 131,072-token trajectory produces 150~MiB of routing data; a batch of 512 such trajectories totals 75~GiB, occupying a 1.3~Gbps link for roughly 496~s at line rate, with part of the transfer overlapping generation across turns.
+
+\textbf{Producer--consumer I/O mismatch.}
+Wire volume is only half of the bottleneck.
+Long-context training typically partitions each trajectory across GPUs using context parallelism (CP), so each training rank consumes only its own sequence slice and corresponding routing records.
+When rollout workers write unsharded, token-major trajectories into a centralized staging buffer, the training side must deserialize entire batches, transpose tensors from token-major to layer- or shard-aligned layouts, and scatter slices across ranks.
+This centralized read--reshard--scatter path turns experience ingestion into a host-memory, storage, and serialization I/O bottleneck even after network transfers complete.
+
+\textbf{Compression opportunities in routing traces.}
+To quantify what can be removed losslessly before transmission and storage, we analyze a NexRL rollout-only trace from Qwen3-30B-A3B, which routes eight of 128 experts at each of 48 layers~\cite{qwen2025qwen3}.
+Four rollouts for each of 32 level-5 MATH problems~\cite{hendrycks2021math} yield 128 requests and 1,178,768 token positions (prompts plus responses).
+Three structural properties stand out:
+\begin{itemize}
+  \item \textbf{Expert order is immaterial to replay.}
+  For a token with hidden state $h$ and selected expert set $S$, the MoE layer computes $\sum_{e\in S} g_e(h) E_e(h)$, where $g_e$ is the gate for expert $E_e$.
+  When the trainer gathers scores by expert ID, any permutation of $S$ preserves every expert--weight pair and produces identical outputs and gradients.
+  All permutations of a set can therefore map to a single canonical encoding.
+
+  \item \textbf{Adjacent tokens reuse experts.}
+  Within a layer, consecutive tokens share about 3.5 of their eight experts on average.
+  Figure~\ref{fig:replay-overlap} highlights experts 50, 104, and 116 persisting between the adjacent tokens \emph{need} and \emph{to} in layer~24.
+  Canonical sorting turns this overlap into repeated byte patterns that general-purpose compressors exploit effectively.
+
+  \item \textbf{Expert frequencies vary sharply by layer.}
+  In layer~24, expert~48 is chosen at 54.7\% of token positions---nearly an order of magnitude above the $8/128 = 6.25\%$ expected under uniform routing (Figure~\ref{fig:replay-frequency}).
+  Moreover, preferences diverge across depth: layer~47 peaks at expert~92 (39.3\%), and its ten most frequent IDs share no overlap with those of layer~24 (Figure~\ref{fig:replay-layers}).
+  Grouping records by layer therefore keeps both skewed ID distributions and neighboring tokens contiguous in the byte stream.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/router-replay-token-overlap.png}
+  \caption{Expert selections for 16 consecutive tokens in layer 24. The highlighted cells mark experts 50, 104, and 116, which both \emph{need} and \emph{to} select.}
+  \Description{Each column shows the eight expert IDs selected for one token. Horizontal runs of colored cells show an expert persisting across token positions.}
+  \label{fig:replay-overlap}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/router-replay-expert-frequency.png}
+  \caption{Fraction of token positions selecting each expert in layer 24, ranked from most to least frequent. The dashed line marks uniform selection.}
+  \Description{The selection rate falls from 54.70 percent for expert 48 and 48.74 percent for expert 13 to nearly zero for the least frequently selected experts.}
+  \label{fig:replay-frequency}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/router-replay-layer-preferences.png}
+  \caption{Ten most frequently selected expert IDs in layers 24 and 47. Each bar gives the percentage of token positions selecting that ID in the corresponding layer.}
+  \Description{The most frequent IDs are 48, 13, and 83 in layer 24 and 92, 9, and 37 in layer 47. The tallest bars reach 54.7 and 39.3 percent, respectively.}
+  \label{fig:replay-layers}
+\end{figure}
+
+\noindent\textbf{Implication.}
+Alleviating data and I/O bottlenecks requires a \emph{consumer-affine} data plane (\textbf{AffFlow}): producers reorder, transpose, and compress routing traces (Section~\ref{sec:replay-compression}), shard experience payloads directly into CP-native chunks, and expose rank-direct reads so training workers ingest only what they consume.

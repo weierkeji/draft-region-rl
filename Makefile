@@ -1,9 +1,12 @@
 .PHONY: default clean
 
-default: paper.pdf
+default: main.pdf
 
-paper.pdf: $(wildcard *.tex *.bib figures/*)
-	latexmk -pdf $<
+main.pdf: main.tex $(wildcard tex/*/*.tex prime-rl-methods/prime-rl-r3-png/*.png) background.bib
+paper.pdf: paper.tex prime-rl-methods/prime-rl-r3-figures/prime-rl-methods.pdf
+
+main.pdf paper.pdf: reference.bib acmart.cls ACM-Reference-Format-citation-order.bst $(wildcard figures/*)
+	latexmk -pdf $(@:.pdf=.tex)
 
 clean:
-	latexmk -C
+	latexmk -C main.tex paper.tex

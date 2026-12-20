@@ -1,0 +1,24 @@
+% !TeX root = ../../main.tex
+\subsection{Asynchronous RL and Training--Inference Consistency}
+\label{sec:async-rl}
+
+Agentic rollouts vary in length and in the time spent waiting for tools. In a synchronous batch, a single long-running test can delay the next policy update~\cite{glm45,kimik3,deepseekv41}.
+Asynchronous RL decouples sample generation from policy optimization. GLM-4.5 assigns separate GPU pools to rollout and training. While rollout workers continue generating trajectories, the trainer draws scored samples from a buffer, updates the policy, and periodically synchronizes weights~\cite{glm45,areal,intellect3}.
+DeepSeek-V4.1-Flash time-shares the same GPUs. Once enough samples accumulate, training interrupts generation, and unfinished trajectories resume under the new checkpoint~\cite{deepseekv41}.
+
+\textbf{Policy lag and training--inference mismatch.}
+A trajectory may reach the trainer several policy versions after sampling. Even with identical weights, numerical differences between the two engines can change action probabilities~\cite{areal,qi2025fp16}.
+A common way to stabilize RL training is to record sampling decisions during rollout and reuse them during training.
+Kimi K2.5 and GLM-5 return the sampled tokens' log-probabilities. The trainer uses them to compare the probability of each action under the current policy with its probability at sampling time~\cite{kimi25,glm5}.
+
+\textbf{Routing and sampling replay.}
+In a sparse mixture-of-experts (MoE) model, each routed layer selects a few expert networks per token~\cite{shazeer2017moe}. Small differences in router scores can change that selection. Rollout Routing Replay (R3) sends the selected expert IDs to the trainer so it can execute the same experts~\cite{ma2026r3,mimoflash,mimo26,deepseekv41,nemor3}.
+Top-$p$ sampling restricts the next token to a set of likely candidates. DeepSeek-V3.2 and MiMo-V2.6 replay the candidate set so both engines normalize probabilities over the same tokens~\cite{deepseekv32,mimo26}.
+For losses that compare candidate distributions, workers can also send the corresponding logits after sampling transformations. Applying softmax to those scores recovers the rollout probabilities over the retained candidates.
+
+\textbf{Data movement.}
+Token-in, token-out (TITO) interfaces pass token IDs directly between components, avoiding repeated decoding and re-encoding of the conversation at each tool turn~\cite{kimi25,glm5}.
+
+For Qwen3.5-35B-A3B, a single 512K-token sample ($K=1024$) produces 160~MiB of R3 data alone~\cite{qwen35a3b}. With token IDs, rollout log-probabilities, and top-$p$ candidate IDs, the uncompressed trace totals \textbf{228~MiB} for one sample, \textbf{3.56~GiB} for 16 samples, and \textbf{114~GiB} for 512 samples. These estimates assume one-byte expert IDs, four-byte token IDs and log-probabilities, and 32 candidates per position on average. Including two-byte candidate logits raises the totals to 260~MiB, 4.06~GiB, and 130~GiB, respectively.
+
+A full BF16 checkpoint for a 35B model is about 70~GB per rollout replica~\cite{miahi2026pulse}. During periodic synchronization, workers can stage blocks as they arrive and activate the new version once the transfer completes~\cite{ruan2027aurorarl,auroracode}. INTELLECT-2 reports that broadcasting 62~GB of weights took 14 minutes on average across its decentralized deployment~\cite{intellect2}.

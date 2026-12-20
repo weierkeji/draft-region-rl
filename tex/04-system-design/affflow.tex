@@ -1,0 +1,235 @@
+% !TeX root = ../../main.tex
+\subsection{AffFlow: Consumer-Affinity Experience Data Plane}
+\label{sec:affflow}
+
+Under Qwen3.6-35B-A3B, storing top-8 R3 expert selections across 40 routed layers in \texttt{uint8[T, 40, 8]} costs 320 bytes per token, or 160~MiB for a single 524,288-token document. Two independent design choices govern consumption latency: the \emph{byte layout} (which sets compressibility and avoids duplicate reads) and the \emph{read schedule} (which controls how much CPU decoding stalls training).
+
+\subsubsection{Layer-Major Canonical Reordering and Frame Compression}
+\label{sec:replay-compression}
+
+As established in Section~\ref{sec:replay-background}, expert order within a token's top-$k$ set does not change the MoE output when the trainer gathers router scores by expert ID, adjacent tokens reuse overlapping experts, and layer distributions diverge sharply. In the default token-major layout, consecutive tokens for the same layer sit 320 bytes apart (for Qwen3.6-35B-A3B), and identical expert sets written in different score orders (e.g., \texttt{[7,2,5]} vs.\ \texttt{[2,5,7]}) appear as distinct byte sequences. Figure~\ref{fig:r3-codec} illustrates how canonical ordering exposes repeated expert sets to the compressor.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/02A-codec-motivation.png}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/02B-codec-design.png}
+  \caption{R3 encoding for batch C. Token-major storage separates successive rows of the same layer by 320 bytes (top). Sorting expert IDs and grouping rows by layer reduces the Zstd payload from 2.027 to 1.599~GB (bottom).}
+  \Description{Two permutations of the same three expert IDs become identical adjacent rows after sorting and transposition. Each chunk is compressed independently.}
+  \label{fig:r3-codec}
+\end{figure}
+
+\textbf{Whole-trace encoding characteristics.}
+For offline trace analysis on Qwen3-30B-A3B (48 layers, $k=8$, IDs in $[0,127]$ fitting in one byte), sorting each token's top-$k$ IDs in ascending order, transposing from $[T,L,k]$ to $[L,T,k]$ (reducing same-layer token stride from 384 to 8 bytes), and applying Zstandard~\cite{collet2021zstandard} at level~9 yields the reductions in Table~\ref{tab:replay-sizes}. On those 128 rollouts, sorting alone yields a larger reduction than transposing alone; together they shrink the payload from 327.45 to 182.35~MiB (44.31\% fewer bytes than Zstandard-9 on the 8-bit trace, and 78.88\% fewer than NexRL's raw 16-bit trace).
+
+\begin{table}[htbp]
+  \caption{Router replay payload for 128 Qwen3-30B-A3B rollouts. ID order denotes sorting within each top-eight set.}
+  \label{tab:replay-sizes}
+  \centering
+  \begin{tabular}{@{}llllr@{}}
+    \toprule
+    ID bits & Order & Layout & Zstd level & MiB \\
+    \midrule
+    16 & Score & Token-major & Off & 863.39 \\
+     8 & Score & Token-major & Off & 431.72 \\
+     8 & Score & Token-major & 9 & 327.45 \\
+     8 & ID    & Token-major & 9 & 195.78 \\
+     8 & Score & Layer-major & 9 & 284.84 \\
+     8 & ID    & Layer-major & 9 & \textbf{182.35} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Online per-frame \texttt{zstd\_layer\_sorted} pipeline.}
+For distributed online execution, AffFlow replaces whole-trace compression with independently decodable per-chunk frames produced by four stages:
+\begin{enumerate}
+  \item \emph{Stage and token partitioning.} \texttt{Layout.chunks} and \texttt{pack\_layer\_sorted} select each pipeline-parallel (PP) stage's routed layers and split the trace along the token axis (Section~\ref{sec:cp-chunking}) so every chunk can be decoded independently.
+  \item \emph{Canonical sorting and transpose.} The sorting kernel orders only the top-$k$ IDs for each token and layer using a fixed compare-exchange network for $k=8$ (falling back to NumPy sorting for other widths), leaving the source tensor intact and outputting contiguous $[\text{stage layers}, \text{frame tokens}, k]$ rows.
+  \item \emph{Framed parallel compression.} \texttt{FrameCompressor} groups adjacent frames into bounded tasks across a per-writer thread pool (\texttt{zstd\_workers}, defaulting to 1 inline; 16 in our measured deployment). Each thread reuses a native Zstandard context at level~1 with checksums enabled and terminates each chunk with \texttt{FLUSH\_FRAME} to lower online CPU cost relative to level~9. The writer concatenates frames in logical order and forwards their exact encoded lengths to placement.
+  \item \emph{Deduplicated rank restoration.} \texttt{Reader.packed} deduplicates frame keys within each rank's read, fetches required frames, verifies decompressed length and checksum, runs \texttt{unpack\_layer\_frame} to restore token-major offsets, and slices rows into consumer order.
+\end{enumerate}
+
+\textbf{Format semantics.}
+The transpose is reversible, while canonical sorting maps \texttt{[7,2,5]} to \texttt{[2,5,7]} and preserves expert IDs and multiplicities. Since the MoE layer gathers current router scores by expert ID, replay preserves every expert--weight pair (up to floating-point reduction order). Fields tied to slot or rank positions---such as top-$p$ IDs, probabilities, and candidate logits---use ordinary Zstandard (\texttt{support\_compression="zstd"}), and \texttt{zstd\_layer\_sorted} applies when both publishers and readers enable the updated frame format.
+
+\subsubsection{CP-Native Chunking and Rank-Direct Reads}
+\label{sec:cp-chunking}
+
+A rollout writer knows each document's length $T$ and the configured context-parallel (CP) degree $N$ ($N \ge 2$), while final micro-batch packing and rank boundaries are determined later on the training side. AffFlow therefore decouples writing from ownership resolution: \emph{rollout splits each document independently into $M = 2N$ fixed chunks per pipeline-parallel (PP) stage, and each training rank resolves its intersecting frames at read time}.
+
+Under the default \texttt{order="packed"} execution path, a packed sequence is partitioned into $N$ contiguous rank intervals separated by $N-1$ internal boundaries. Each chunk is an independently compressed Zstandard frame (or a byte subrange for uncompressed traces), and each rank fetches every frame it touches once per read plan (multiple frame requests can share a single network operation). Table~\ref{tab:cp-read-paths} contrasts this rank-direct path with fetching whole documents per rank and rank-0 scatter.
+
+\begin{table}[htbp]
+  \caption{Comparison of storage-read paths for $N$ context-parallel ranks over one PP stage's payload of size $B$.}
+  \label{tab:cp-read-paths}
+  \centering
+  \footnotesize
+  \begin{tabular}{@{}p{0.26\columnwidth}p{0.19\columnwidth}p{0.46\columnwidth}@{}}
+    \toprule
+    Read path & Storage read & Group overhead \\
+    \midrule
+    Full-doc per rank & $N \times B$ & Each rank fetches and decodes the entire document, discarding unused tokens. \\
+    Rank-0 scatter & $B$ & Leader buffers the full decoded tensor and redistributes $\approx (N-1)/N$ of it to peers. \\
+    Rank-direct (AffFlow) & Ideally $B$ & Crossed compressed frames are fetched by adjacent ranks; release uses a lifetime barrier. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Why $N$ chunks leave little margin against misalignment.}
+Consider a 128-token target document preceded by four leading tokens from an earlier document. The packed sequence has length 132, assigning 33 tokens to each of $N=4$ ranks; subtracting the four leading tokens places the three internal boundaries at positions 29, 62, and 95 within the target. With $M=N=4$ frames (cuts at 32, 64, and 96), each boundary falls inside a distinct frame ($F_0$, $F_1$, and $F_2$). Three frames are read twice and $F_3$ once, decoding $(3\times 2 + 1)\times 32 = 224$ rows for 128 useful rows. In the analogous CP32 case, 31 of 32 frames are shared across two ranks.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/04A-cp-motivation.png}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/04B-cp-design.png}
+  \caption{CP4 reads with four leading tokens. Three frames are shared on both grids. Halving frame width from 32 tokens (top) to 16 (bottom) reduces duplicate rows from 96 to 48.}
+  \Description{Cuts at tokens 29, 62, and 95 give seven reads for four frames and eleven for eight frames. Only F1, F3, and F5 have two readers on the finer grid.}
+  \label{fig:cp-aligned}
+\end{figure}
+
+\textbf{Why AffFlow starts at $M = 2N$.}
+Keeping the same CP4 boundaries (29, 62, and 95) while halving frame width to $M=2N=8$ moves the cuts into $F_1$, $F_3$, and $F_5$, leaving the other five frames with a single reader each. Frame requests increase from 7 to 11, while duplicate decoded rows drop from 96 to 48 (Figure~\ref{fig:cp-aligned}, Table~\ref{tab:cp4-layouts}).
+
+\begin{table}[htbp]
+  \caption{Frame reads and decoded rows for a 128-token target document with 4 leading tokens under CP4 (internal cuts at 29, 62, and 95).}
+  \label{tab:cp4-layouts}
+  \centering
+  {\setlength{\tabcolsep}{3.2pt}\footnotesize
+  \begin{tabular}{@{}lrrrrrr@{}}
+    \toprule
+    Layout & Shared & Single & Reads & Rows/fr & Dup.\ rows & Decoded \\
+    \midrule
+    $N=4$      & 3 &  1 &  7 & 32 & 96 & 224 \\
+    $\mathbf{2N=8}$ & \textbf{3} & \textbf{5} & \textbf{11} & \textbf{16} & \textbf{48} & \textbf{176} \\
+    $4N=16$    & 3 & 13 & 19 &  8 & 24 & 152 \\
+    $8N=32$    & 3 & 29 & 35 &  4 & 12 & 140 \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+More generally, for a full document processed in one pass with no repeated padding and one contiguous interval per rank, let $M$ be the number of nonempty frames and $C \le N-1$ be the number of internal rank boundaries falling strictly inside frames (boundaries landing on frame edges add zero extra readers). Each interior boundary adds one reader to the frame it crosses, yielding
+\begin{equation}
+  \mathrm{Reads} = M + C,
+  \qquad
+  \mathrm{Single\text{-}reader\ frames} \ge M - C.
+  \label{eq:cp-counting}
+\end{equation}
+At $M = 2N$, at most $N-1$ frames are shared (strictly fewer than half) and at least $N+1$ frames have a single reader. For equal-size frames, the worst-case read factor is $(3N-1)/(2N) = 1.5 - 1/(2N)$, compared to $2 - 1/N$ at $M = N$. Among integer multiples of $N$ exposed by \texttt{chunks\_per\_cp}, $2N$ is the smallest grid that keeps shared frames below half under misalignment, while finer grids ($4N$, $8N$) trade smaller crossed regions for higher request and metadata counts.
+
+\textbf{Alternating pattern and CP32 worked example.}
+With two frames per rank on average, small offsets often place cuts in every other frame (Figure~\ref{fig:cp-shift}). In the CP4 example above, shifting the four extra tokens from before the target to after it moves cuts from $(29,62,95)$ to $(33,66,99)$ and shifts the per-frame reader vector from \texttt{1\,2\,1\,2\,1\,2\,1\,1} to \texttt{1\,1\,2\,1\,2\,1\,2\,1}; both patterns total 11 reads because only three internal boundaries exist.
+
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-png/04C-cp-boundaries.png}\hfill
+  \includegraphics[width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-png/04D-cp-overread.png}\par\smallskip
+  \includegraphics[width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-png/04E-cp-extremes.png}\hfill
+  \includegraphics[width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-png/04F-cp-prefixes.png}
+  \caption{Frame sharing under packed CP. Moving four tokens from before to after the target shifts the shared frames (top left). At CP32, 31 of 64 frames have two readers (top right). Finer grids reduce duplicate rows (bottom left), and packing offsets determine which rank boundaries align with frame edges (bottom right).}
+  \Description{At CP4, four leading tokens give F1, F3, and F5 two readers. Four trailing tokens instead give F2, F4, and F6 two readers. The CP32 example requires 95 reads.}
+  \label{fig:cp-shift}
+\end{figure*}
+
+Scaling to CP32, placing 64 leading tokens before a 524,288-token document assigns $(524{,}288+64)/32 = 16{,}386$ tokens to each rank, placing boundary $i$ ($1 \le i \le 31$) at $16{,}386i - 64$ in target coordinates. With $M=2N=64$ frames of 8,192 rows each, cuts run from 16,322 (inside $F_1$) through 507,902 (inside $F_{61}$): all 31 odd frames $F_1, F_3, \dots, F_{61}$ have two readers, while the 32 even frames plus $F_{63}$ have one each. The target therefore issues $31\times 2 + 33 = 95$ whole-frame reads and decodes 778,240 rows---253,952 duplicate rows, or 48.44\% of one copy ($1.484375\times$ total). At $M=N=32$, 31 frames are read twice and one once (63 reads, 1,032,192 rows, or $1.96875\times$).
+
+\textbf{Crossed-frame bytes and boundary cases.}
+When a cut crosses frame $j$ (e.g., token 29 inside CP4 frame $F_1 = [16,32)$, where rank~0 uses 13 rows and rank~1 uses 3), each requesting rank fetches and decompresses the full frame, whereas a raw reader fetches only the disjoint subranges. For active frame $j$ with encoded size $b_j$ and $u_j$ distinct requesting ranks, logical storage traffic (before retries, headers, and staging traffic) is
+\begin{equation}
+  \mathrm{Bytes}_{\mathrm{read}} = \sum_j b_j u_j,
+  \qquad
+  \mathrm{Bytes}_{\mathrm{dup}} = \sum_j b_j (u_j - 1).
+  \label{eq:cp-dup-bytes}
+\end{equation}
+Splitting a frame into children keeps each child's reader set a subset of its parent's, so duplicate rows cannot rise for a fixed partition (though compression ratio and descriptor overhead change). The $95/64$ ratio holds exactly for equal-width decoded rows, and for wire bytes when compressed frames share equal sizes. Table~\ref{tab:cp-boundary-cases} summarizes counting across packing layouts.
+
+\begin{table}[htbp]
+  \caption{Reader-counting rules across packing boundary cases.}
+  \label{tab:cp-boundary-cases}
+  \centering
+  \footnotesize
+  \begin{tabular}{@{}p{0.34\columnwidth}p{0.58\columnwidth}@{}}
+    \toprule
+    Case & Frame-read accounting \\
+    \midrule
+    All cuts aligned & Every frame has one reader (e.g., 64 reads at CP32, $2N$). \\
+    Edge or exterior cuts & Count only cuts strictly inside frames (e.g., CP4 with 32 leading tokens puts cut 48 on an edge, leaving 2 shared frames). \\
+    Distinct crossed frames & At most $N-1$ shared frames (up to 95 reads at CP32, $2N$). \\
+    Multiple cuts in one frame & A frame with $q$ interior cuts has $q+1$ readers (up to $N$ for 1 frame/doc). \\
+    Multiple docs per batch & All $N-1$ cuts are shared across the full packed batch; each cut splits at most one frame globally. \\
+    Partial reads / short docs & Count only touched nonempty frames; a partial tail frame may include unused rows even with one reader. \\
+    Repeated padding / other order & Recompute reader sets directly from actual token intervals. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Training-side row selection.}
+AffFlow maps stored chunks to rank-local tensors in four steps:
+\begin{enumerate}
+  \item \emph{Stage selection.} \texttt{Writer.\_put\_routes} reads the shape and dtype from \texttt{RoutedExperts}, assigning each PP stage its ordered layer list via \texttt{stages}.
+  \item \emph{Independent per-sample cuts.} \texttt{cuts} and \texttt{Layout.chunks} set $M = \mathrm{cp}\times\mathrm{chunks\_per\_cp}$ (default multiplier~2) with boundary $i$ at $\lfloor iT/M \rfloor$, skipping empty intervals. The byte stride is $\text{stage layers}\times\text{top\_k}\times\text{item size}$, and chunks are stored as address ranges or independent compressed frames rather than separate files.
+  \item \emph{Read-time ownership resolution.} \texttt{Reader.packed} resolves actual CP/PP ranks, document lengths, and consumer order through \texttt{Layout.spans}. Raw reads pull exact byte subranges; Zstandard reads pull whole frames keyed by $(\text{document},\text{stage},\text{chunk})$ and slice after decoding (each rank maintains its own decoded rows).
+  \item \emph{Mapping packed slices to documents.} By default, the training integration sets \texttt{order="packed"} and passes actual lengths and padding to \texttt{Reader.packed}, where \texttt{packed\_ranges} intersects one contiguous interval per rank with the packed documents. (An optional \texttt{order="zigzag"} mode assigns two equal intervals per rank within each document; on the synthetic CP32 workload, setting $M=2N=64$ reduces Zigzag read volume from 534.31 to 16.71~GiB and read time from 214.63 to 27.14~s.)
+\end{enumerate}
+
+\textbf{Four-host CP32 packed experiment.}
+Table~\ref{tab:cp-grid} reports a four-host CP32 CPU replay experiment over 512 synthetic documents (256--512~Ki tokens each, four per micro-batch, 128 batches) using ordinary Zstandard. Because the 31 interior boundaries span all four documents in a batch, at $2N=64$ each batch holds $4\times 64 = 256$ frames and executes $31\times 2 + 225 = 287$ reads (36,736 total reads and 3,968 shared frames across 128 batches). Moving from one frame per document to $2N=64$ reduces packed read volume from 150.00 to 18.80~GiB ($7.98\times$), read time from 77.44 to 25.18~s ($3.08\times$), and combined publish-plus-read time from 229.46 to 177.68~s. Refining to $4N$ nearly doubles metadata (4.24 to 8.40~MiB) while shifting total time by 0.05~s, and $16N$ increases both stored size (18.67~GiB) and total time (180.12~s). AffFlow therefore defaults to $M=2N$.
+
+\begin{table*}[htbp]
+  \caption{CP32 packed replay timings across chunk granularities (512 synthetic documents, 4 per micro-batch, 4 trainer hosts, ordinary Zstandard). ``Publish + read'' sums last publication (including the randomized 150~s arrival window) and one packed read (decompression, assembly, auxiliary HTTP columns, and hash checks).}
+  \label{tab:cp-grid}
+  \centering
+  \small
+  \begin{tabular}{@{}lrrrrrr@{}}
+    \toprule
+    Frames/doc & Stored (GiB) & Packed read (GiB) & Metadata (MiB) & Last publish (s) & Read (s) & Publish + read (s) \\
+    \midrule
+    1          & 16.70 & 150.00 &  0.14 & 152.02 & 77.44 & 229.46 \\
+    $\mathbf{2N=64}$  & \textbf{16.71} & \textbf{18.80} & \textbf{4.24} & \textbf{152.49} & \textbf{25.18} & \textbf{177.68} \\
+    $3N=96$    & 16.72 &  18.11 &  6.32 & 152.88 & 24.91 & 177.79 \\
+    $4N=128$   & 16.73 &  17.77 &  8.40 & 152.95 & 24.68 & 177.63 \\
+    $8N=256$   & 16.76 &  17.28 & 16.72 & 152.65 & 24.81 & 177.46 \\
+    $16N=512$  & 18.67 &  18.96 & 33.22 & 153.15 & 26.97 & 180.12 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\subsubsection{Overlapping Decode with Cross-Request Transfer}
+\label{sec:decode-overlap}
+
+Figure~\ref{fig:r3-prefetch} compares serial execution with prefetching the next request during decoding.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/03A-pipeline-motivation.png}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/03B-pipeline-design.png}
+  \caption{Serial reads and decoding (top) versus two requests in flight (bottom). The idealized schedule saves two slots across three requests. In run~C, reads overlap 0.777 of 0.856~s of decode wall time.}
+  \Description{The trainer fetches B while decoding A, then fetches C while decoding B. Only 0.079 seconds of decoding fall outside read intervals in run C.}
+  \label{fig:r3-prefetch}
+\end{figure}
+
+Canonical sorting plus level-1 Zstandard increases raw CPU decode work relative to ordinary Zstandard. If read and decode run serially, every cycle of decompression sits on the critical path. AffFlow hides much of this latency across concurrent requests and processes at two points:
+\begin{itemize}
+  \item \emph{Publication pipeline.} Writers compress frames in the bounded \texttt{zstd\_workers} pool and publish each field once its frames finish, allowing multiple requests to encode concurrently. An optional isolated publisher process receives samples via \texttt{memfd} and a Unix socket (budgeting shared-memory handoff separately).
+  \item \emph{Trainer-side prefetch.} The trainer submits up to \texttt{reader.inflight} independent read plans (default~2, controlled independently from encoder threads) and consumes them in plan order. Because \texttt{Pool.read\_into} performs synchronous batch reads and \texttt{Reader.packed} receives the full buffer before decoding frames sequentially, overlap occurs \emph{across} independent requests and trainer ranks.
+\end{itemize}
+
+To measure overlap without double-counting concurrent workers, let $R$ be the union of read intervals across all trainer processes and $D$ the union of decode intervals on the same time base, and define $\text{overlap} = \mathrm{duration}(R\cap D)/\mathrm{duration}(D)$. Table~\ref{tab:r3-online} summarizes matched-input compression and online overlap across three 128-answer Qwen3.6-35B-A3B sets (B, C, D) using level-1 Zstandard with 16 threads and eight trainer processes. Across sets B--D, layer-major sorted framing reduces compressed size by 20.92--21.11\% relative to ordinary Zstandard; for set~C, the 0.428~GB reduction saves roughly 3.42~s on a serial 1~Gbit/s link (or 10.7~ms at 320~Gbit/s). Although summed CPU decode work rises roughly $3.3\times$, cross-request prefetch overlaps 84.93--90.73\% of decode wall time with reads (in set~C, 0.777 of 0.856~s overlaps, leaving $\sim$0.079~s exposed). In deployment, \texttt{zstd\_workers} shares host CPU budget across co-located writers, and \texttt{reader.inflight} bounds concurrent receive buffers in the pool.
+
+\begin{table*}[htbp]
+  \caption{Matched-input Qwen3.6-35B-A3B compression (decimal GB, Zstd level~1, 16 threads; savings vs.\ ordinary Zstd) and online cross-request decode overlap across eight trainer processes.}
+  \label{tab:r3-online}
+  \centering
+  \small
+  \begin{tabular}{@{}lrrrrr@{\hspace{12pt}}rrr@{}}
+    \toprule
+    & \multicolumn{5}{c}{Same-input compression (128 answers)} & \multicolumn{3}{c}{Online overlap (8 trainer ranks)} \\
+    \cmidrule(lr){2-6}\cmidrule(l){7-9}
+    Set & Raw GB & Zstd GB & Sorted GB & Fewer bytes & Decode sum (s) & Read (s) & Decode (s) & Overlap \\
+    \midrule
+    B & 2.064 & 2.012 & 1.590 & 20.95\% & 1.314 $\rightarrow$ 4.360 & 0.767 & 0.859 & 88.28\% \\
+    C & 2.079 & 2.027 & 1.599 & 21.11\% & 1.333 $\rightarrow$ 4.436 & 0.783 & 0.856 & 90.73\% \\
+    D & 2.109 & 2.054 & 1.625 & 20.92\% & 1.352 $\rightarrow$ 4.535 & 0.754 & 0.874 & 84.93\% \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+% =========================================================================

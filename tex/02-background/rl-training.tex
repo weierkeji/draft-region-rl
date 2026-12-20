@@ -1,0 +1,16 @@
+% !TeX root = ../../main.tex
+\subsection{Policy Checkpoints and Rollout Traces}
+\label{sec:distributed-rl}
+
+Reinforcement learning (RL) is a standard stage of LLM post-training for reasoning~\cite{kimik15,mimo7b,qwenmath,qwen3report,deepseekmath,deepseekr1}, instruction following~\cite{glm4,qwen25,deepseekv2,deepseekv3}, multimodal reasoning~\cite{qwen3vl,kimi25}, and agentic tasks~\cite{kimik2,kimik3,mimoflash,mimo26,glm45,glm5,qwencoder,deepseekv4,deepseekv41}.
+A rollout worker runs the policy on a task and records the resulting trajectory. A verifier or reward model scores the trajectory. The trainer uses a batch of scored trajectories to update the policy~\cite{sheng2025hybridflow,intellect3}.
+Two transfers connect these stages.
+
+\textbf{Policy checkpoints: trainer to rollout workers.}
+Before generation begins, each worker loads the initial policy weights. The trainer then periodically publishes a new checkpoint to the active rollout workers~\cite{kimik15,kimik2,glm45}.
+In a synchronous on-policy loop, workers finish a rollout batch, the trainer updates the policy, and workers load the new version before sampling the next batch~\cite{streamrl,intellect3}. A synchronization round thus distributes one policy version across all replicas. Within a replica, each device loads the weight shard it needs for inference~\cite{kimik2}.
+
+\textbf{Rollout traces: rollout workers to trainer.}
+Each sampled response produces a trace. In a multi-turn task, the trace grows as the model issues tool calls and receives observations~\cite{kimi25,glm5,qwencoder}.
+Workers can publish individual traces as sequences finish, while the trainer consumes them in batches~\cite{mimo7b,mimo26}. For example, MiMo-V2.6 writes each completed sequence to a distributed store and passes its location to the scheduler~\cite{mimo26}.
+Group-based RL samples several responses to the same prompt and compares their rewards~\cite{deepseekmath,deepseekv3,qwen25}. Qwen2.5-Math samples 32 responses per prompt~\cite{qwenmath}. In our setup, 16 prompts with eight responses each produce 128 traces per synchronous step, followed by one policy synchronization round (Section~\ref{sec:setup}).

@@ -1,0 +1,159 @@
+% !TeX root = ../../main.tex
+\subsection{AffPlace: Role--Resource Affinity Control Plane}
+\label{sec:affplace}
+
+AffPlace decides which sites host training and rollout, which parallelism widths each site executes, how many responses each replica generates, and which host roots policy weight broadcasts. Figure~\ref{fig:rollout-sites} shows a fixed allocation of 128 responses in which replicas on the slow host receive fewer than half as many responses as their faster peers.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/01A-sites-motivation.png}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/01B-sites-design.png}
+  \caption{Rollout allocation across three hosts. The H200/L40S deployment (top) assigns 52, 52, and 24 answers (bottom). The cycle rates below the allocation come from a separate H200 study with a resource-limited third host.}
+  \Description{Each host runs four TP2 replicas. Each local and fast replica generates 13 answers, and each slow replica generates six. In the H200 study, adding eight GPUs raises aggregate throughput by 5.14 percent but lowers throughput per GPU.}
+  \label{fig:rollout-sites}
+\end{figure}
+
+\subsubsection{Synchronous Rollout Planning}
+\label{sec:sync-model}
+
+A synchronous trainer waits for every response in a batch and its reward before updating the policy. Activating a rollout host can shorten generation, yet obligates that host to receive a full policy checkpoint even if it executes only one response. Following device- and link-profiled modeling~\cite{liu2026geoorchestra}, Table~\ref{tab:sync-notation} summarizes notation for our baseline synchronous planner with fixed trainer placement.
+
+\begin{table}[htbp]
+  \caption{Notation for synchronous rollout planning.}
+  \label{tab:sync-notation}
+  \centering
+  \small
+  \begin{tabular}{@{}l@{\quad}l@{}}
+    \toprule
+    Symbol & Meaning \\
+    \midrule
+    $N,\ p,\ a$ & Responses per step and mean prompt/output lengths \\
+    $M_h,\ u$ & GPU budget on host $h$ and GPUs per TP replica \\
+    $C_{hu},\ D_{hu}(q)$ & Batch capacity and time to generate $q$ responses \\
+    $W,\ d$ & Bytes per checkpoint and per returned response \\
+    $B_h^{\rm wt},\ B_h^{\rm ret}$ & Weight and return link rates (Gbit/s) \\
+    $n_{hc},\ m_{hc},\ x_{hc}$ & Responses, GPUs, and selection bit for option $(h,c)$ \\
+    $G,\ R,\ S$ & Generation, return, and weight transfer times (s) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Step time.}
+We measure a step between consecutive policy-synchronization starts. Assigning each of the $N$ responses the historical mean prompt length $p$ and truncated mean output length $a$, predicted throughput (output tokens/s) is
+\begin{equation}
+  \widehat{\Theta}=\frac{Na}{S+G+R+\widehat T_{\rm train}},
+  \qquad \widehat T_{\rm train}=\tau N(p+a),
+  \label{eq:sync-throughput}
+\end{equation}
+where $\tau$ (training cost per token) is calibrated from training logs. For a fixed trainer and workload, $\widehat T_{\rm train}$ is constant across placements, so maximizing Eq.~\eqref{eq:sync-throughput} minimizes $S+G+R$.
+
+\textbf{Replica generation time.}
+For each host $h$ and TP width $u$, we profile a replica at multiple batch sizes. At concurrency $k$, aggregate throughput $v(k)$ gives $k/v(k)$ seconds per decoded token; interpolating yields $\ell(k)$, calibrated on 32 long responses. Letting $\rho$ be the short-run to long-run throughput ratio at concurrency 32, a batch of $k$ responses takes $t_{hu}(k)=a\,\ell(k)[1+(\rho-1)\log_{32}k]$. With concurrency limit $C_{hu}$ (minimum of feasible short-run, observed long-run, and KV-cache-limited concurrency), a replica handling $q>C_{hu}$ responses runs successive batches via dynamic programming from $D_{hu}(0)=0$:
+\begin{equation}
+  D_{hu}(q)=\min_{1\le k\le\min(q,C_{hu})}
+     \bigl\{t_{hu}(k)+D_{hu}(q-k)\bigr\}.
+  \label{eq:sync-batches}
+\end{equation}
+
+\textbf{Host configurations.}
+A host layout lists replica widths $(u_1,\ldots,u_j)$ with $\sum_i u_i\le M_h$ (allowing mixed TP widths or idle GPUs). Running replicas in parallel, the host finishes with its slowest replica. Letting $F_i(n)$ be the minimum time for the first $i$ replicas to generate $n$ responses (at least one per replica; $F_0(0)=0$, infeasible entries $\infty$),
+\begin{equation}
+  F_i(n)=\min_{1\le q\le n}
+    \max\!\bigl\{F_{i-1}(n-q),\,D_{h,u_i}(q)\bigr\}.
+  \label{eq:sync-host}
+\end{equation}
+Each host candidate $c$ stores a layout, integer response split, batch sequence, and generation time $g_{hc}=F_j(n_{hc})$. Because equal $(n_{hc},m_{hc})$ pairs share transfer costs on host $h$, we retain only the fastest candidate per pair alongside an idle candidate.
+
+\textbf{Directional transfer costs.}
+An active host receives one $W$-byte checkpoint and returns $n_{hc}d$ bytes of trajectories and routing traces. Under direct links,
+\begin{equation}
+  s_{hc}=\frac{8W\,\mathbf{1}_{\{n_{hc}>0\}}}{10^9 B_h^{\rm wt}},
+  \qquad
+  r_{hc}=\frac{8n_{hc}d}{10^9 B_h^{\rm ret}}.
+  \label{eq:sync-links}
+\end{equation}
+For uncompressed arXiv-Math traces, $d=640(p+a-1)+4(p+a)+4a$ bytes per response (640 replay bytes per prediction position); when AffFlow compression is enabled, $d$ uses the profiled encoded wire size. When AffTopo routes traffic via relays or broadcast trees, $s_{hc}$ and $r_{hc}$ are replaced by the effective tree/relay completion estimates. Checkpoint export and replica loading add fixed overheads to measured synchronization time.
+
+\textbf{Cluster-wide selection.}
+Let $\mathcal C_h$ be the candidate set on host $h$ and $x_{hc}\in\{0,1\}$ select one option. Treating generation, return, and synchronization as additive phase maxima, we solve the MILP
+\begin{equation}
+\begin{aligned}
+  \min_{x,G,R,S}\quad &G+R+S \\
+  \text{s.t.}\quad
+    &\sum_{c\in\mathcal C_h} x_{hc}=1 &&\forall h,\\
+    &\sum_h\sum_{c\in\mathcal C_h} n_{hc}x_{hc}=N,\\
+    &(G,R,S)\ \ge \sum_{c\in\mathcal C_h}x_{hc}(g_{hc},r_{hc},s_{hc})
+       &&\forall h,\\
+    &x_{hc}\in\{0,1\},\qquad G,R,S\ge 0,
+\end{aligned}
+\label{eq:sync-milp}
+\end{equation}
+where vector inequalities hold componentwise. After obtaining optimal time $z^\star$ via HiGHS, a second solve minimizes $\sum_{h,c}m_{hc}x_{hc}$ within $z^\star + 10^{-6}$~s to eliminate unnecessary GPUs. Algorithm~\ref{alg:sync-plan} summarizes the procedure.
+
+\begin{algorithm}[htbp]
+  \caption{Synchronous rollout allocation}
+  \label{alg:sync-plan}
+  \small
+  \begin{algorithmic}[1]
+    \Require Workload $N,p,a$, payloads $W,d$, host and link profiles
+    \Ensure Replica placements, response quotas, and batch sizes
+    \ForAll{rollout hosts $h$}
+      \State $\mathcal C_h\gets\{\mathrm{idle}\}$
+      \ForAll{profiled TP widths $u$ on $h$}
+        \State Tabulate $D_{hu}(0),\ldots,D_{hu}(N)$ by Eq.~\eqref{eq:sync-batches}
+        \State Store the minimizing batch size for each load
+      \EndFor
+      \ForAll{nonempty layouts of profiled widths with $\sum_i u_i\le M_h$}
+        \State Compute $F_i(n)$ and its splits by Eq.~\eqref{eq:sync-host}
+        \State For each feasible $n$, keep the fastest layout
+               in $\mathcal C_h$ for $(n,\sum_i u_i)$
+      \EndFor
+      \State Set each candidate's link costs by Eq.~\eqref{eq:sync-links}
+    \EndFor
+    \State Solve Eq.~\eqref{eq:sync-milp} for $z^\star$ with HiGHS
+    \State Minimize GPU count with $G+R+S\le z^\star+10^{-6}$
+    \State \Return chosen layouts and their stored splits and batches
+  \end{algorithmic}
+\end{algorithm}
+
+\subsubsection{Trainer Placement, Directional Asymmetry, and Broadcast Root Selection}
+\label{sec:role-asymmetry}
+
+Rollout-to-trainer returns and trainer-to-rollout broadcasts are structurally asymmetric and therefore require distinct plans:
+\begin{itemize}
+  \item \emph{Inbound (experience return).} Each rollout generates distinct samples, and CP/PP trainer ranks consume disjoint slices. Splitting independent encoded blocks across multiple intermediate paths improves aggregate return bandwidth without duplicating payload.
+  \item \emph{Outbound (policy broadcast).} Every active rollout site needs the \emph{exact same} policy version. Once one site receives a block, forwarding it to peers reuses the transfer and saves trainer egress.
+\end{itemize}
+
+\textbf{Joint trainer-site and broadcast-root generalization.}
+In our baseline empirical study (Section~\ref{sec:model-accuracy}), the trainer host and broadcast root are fixed to the tightly coupled H200 site, keeping tightly coupled training collectives (e.g., CP/EP/DP) on fast intra-site interconnects. More generally, when multiple high-speed islands are eligible to host training or seed broadcasts, AffPlace parameterizes Eq.~\eqref{eq:sync-throughput} and Eq.~\eqref{eq:sync-milp} over candidate pairs $(\mathcal{H}_{\rm train}, r_0)$, where $\mathcal{H}_{\rm train}$ specifies the trainer host set (fixing $\widehat T_{\rm train}(\mathcal{H}_{\rm train})$ and the inbound destinations) and $r_0$ specifies the broadcast root supplying policy blocks to AffTopo's tree planner (Section~\ref{sec:cpsat-broadcast}). Evaluating the resulting joint objective $\widehat{\Theta}(\mathcal{H}_{\rm train}, r_0)$ avoids pinning outbound broadcasts to a congested trainer uplink or locating training across a weak interconnect.
+
+\textbf{Lightweight quota sizing and closed-loop refinement.}
+When operators explore candidate site sets before running full DP profiling, AffPlace also supports a fast sizing heuristic: (1) filter layouts that fit model weights, KV capacity, context length, host staging buffers, and TP groups within fast interconnects; (2) profile each site $i$ on representative prompts for aggregate rate $v_i$, mean response length $l_i$, and startup/queue overhead $h_i$, initializing quotas $\propto v_i/l_i$; (3) binary-search the smallest common finish time $t$ satisfying $\sum_i \max\!\bigl(0, \lfloor (t-h_i)v_i/l_i \rfloor\bigr) \ge N$, trimming excess slots while preserving prompt grouping and checking tail lengths; and (4) measure every cycle boundary---last generation, last publication, trainer data waits, optimization, version transfer, and last engine ready---because an early-finishing site can still stall the step while loading weights.
+
+Table~\ref{tab:planner-config} maps AffPlace's deployment decisions to runtime configuration knobs exposed to AffFlow and AffTopo.
+
+\begin{table}[htbp]
+  \caption{Mapping AffPlace orchestration choices to runtime configuration.}
+  \label{tab:planner-config}
+  \centering
+  \footnotesize
+  \begin{tabular}{@{}p{0.31\columnwidth}p{0.63\columnwidth}@{}}
+    \toprule
+    Decision & Runtime configuration / mechanism \\
+    \midrule
+    Transport per peer & \texttt{peer\_protocols} with fallback to \texttt{protocol} in \texttt{Pool.read\_into} (both endpoints must expose it). \\
+    Routing-layer targets & \texttt{stages} paired with per-stage \texttt{target} site(s) in \texttt{Writer.\_put\_routes}. \\
+    Non-R3 field targets & \texttt{field\_targets} in \texttt{Writer.put} (sampler support, encoder states, logits; defaults to final stage target). \\
+    Shared capacity \& graph & \texttt{MC\_R3\_CONFIG} (Master graph and site limits) and \texttt{PRL\_R3\_CONFIG} (participant config). \\
+    Weight broadcast mode & \texttt{PRL\_WEIGHT\_CONFIG} in \texttt{ArtifactPeer}: online tree (\texttt{master}) or exported CP-SAT \texttt{plan}. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsubsection{Extension to Asynchronous RL}
+\label{sec:async-extension}
+
+In asynchronous RL, rollout generation and policy updates proceed without a hard per-step barrier, shifting the primary role of AffPlace from step-synchronous quota balancing to admission control and bandwidth-safe topology provisioning. The same site capacity profiles, directional link rates, and memory-checked layouts from Section~\ref{sec:sync-model} bound steady-state generation and return capacity, while prefix-group dispatch keeps co-prompt rollouts co-located for KV-cache reuse. Between periodic replanning epochs, AffTopo's dynamic per-block routing and memory-aware staging absorb transient latency and queue fluctuations as rollout and training proceed concurrently.
+
+% =========================================================================

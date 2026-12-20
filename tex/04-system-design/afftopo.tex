@@ -1,0 +1,122 @@
+% !TeX root = ../../main.tex
+\subsection{AffTopo: Traffic--Topology Affinity Layer}
+\label{sec:afftopo}
+
+Host RAM is contested by rollout workloads (host KV cache, spill buffers, model weights, version deltas, completed samples), trainer workloads (optimizer state, parameter shards, offloaded activations, gradients, prefetched batches, checkpoint buffers), and in-flight relay buffers held until downstream consumers finish. AffTopo addresses three coupled subproblems: \emph{placement} (which encoded blocks fit where), \emph{routing} (which feasible path delivers a block earliest), and \emph{broadcast scheduling} (how multiple policy chunks reach every rollout site without port or memory conflicts).
+
+\subsubsection{Distributed Memory-Aware Experience Placement}
+\label{sec:mem-placement}
+
+\textbf{Pre-placement field splitting.}
+Whole-object placement overlooks fragmented nearby capacity. Consider a 96~MiB field at source $S$ targeting trainer $T$: suppose nearby relays $A$ (1,000~MiB/s) and $B$ (800~MiB/s) each have only 48~MiB free, distant relay $C$ (250~MiB/s) has 96~MiB free (two equal hops at 1~ms each), and the direct link $S\to T$ runs at 100~MiB/s with 8~ms delay. Under \texttt{Placement.dispatch} with empty queues, a single 96~MiB block cannot fit in $A$ or $B$ and falls back to $S\to C\to T$ (770~ms modeled arrival). Splitting the field into two independent 48~MiB blocks (naturally provided by AffFlow's chunking) lets both nearby pools participate via $S\to A\to T$ and $S\to B\to T$, reducing modeled final arrival to $\max(98, 122)=122$~ms under the independent-link model. The source pool holds the full published field, and the Master places writer-supplied blocks sequentially. Figure~\ref{fig:relay-placement} compares the two placements under the same relay budgets.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/05A-storage-motivation.png}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/05B-storage-design.png}
+  \caption{Relay capacity and field placement. Only relay C can hold the entire 96~MiB field (top). Two 48~MiB blocks fit on A and B and travel concurrently (bottom), reducing modeled arrival time from 770 to 122~ms.}
+  \Description{The two independent paths take 98 and 122 milliseconds. The slower path determines when the trainer has both blocks.}
+  \label{fig:relay-placement}
+\end{figure}
+
+\textbf{Hierarchical memory accounting.}
+Pool budgets equal usable host RAM minus peak concurrent non-pool workload and headroom for registration caches, transient copies, allocator fragmentation, and control processes. For pool $p$ residing on site $s$, the Master tracks active charges directly across registered Transfer Engine pools:
+\begin{equation}
+  \begin{aligned}
+    \mathrm{free}_{\rm pool}(p) &= C_p - \mathrm{active}(p), \\
+    \mathrm{free}_{\rm site}(s) &= C_s - \sum_{p'\in s}\mathrm{active}(p'), \\
+    \mathrm{usable}(p) &= \min\!\bigl(\mathrm{free}_{\rm pool}(p),\,\mathrm{free}_{\rm site}(s)\bigr)
+  \end{aligned}
+  \label{eq:mem-accounting}
+\end{equation}
+when a site ceiling $C_s$ is configured (for rank-level weight staging, budget equals $\text{capacity} - \text{occupied}$). The regular Mooncake Store allocator remains separate from these registered Transfer Engine pools. Table~\ref{tab:mem-lifecycle} traces the five-stage lifecycle.
+
+\begin{table}[htbp]
+  \caption{Lifecycle of memory-aware experience placement in the custom Mooncake Master.}
+  \label{tab:mem-lifecycle}
+  \centering
+  \footnotesize
+  \begin{tabular}{@{}p{0.20\columnwidth}p{0.73\columnwidth}@{}}
+    \toprule
+    Stage & Action and lifetime accounting \\
+    \midrule
+    Register & \texttt{new\_pool} converts \texttt{capacity\_mib} to bytes; Master records optional \texttt{site\_bytes} ceiling and per-rank weight budgets. \\
+    Plan write & Writer submits actual encoded block lengths and target sites; Master charges source, excludes relays lacking space, and charges every intermediate hop; consumer scratch is charged at read time. \\
+    Stage \& publish & \texttt{Publisher.publish} groups blocks sharing a path; intermediates pull from the preceding hop; manifest lists original and staged regions (direct routes keep bytes at source). \\
+    Consume & \texttt{Pool.read} exposes eligible originals and final staged copies; Master reserves scratch, picks one directly readable replica per range, and releases scratch upon completion. \\
+    Release & Once consumers finish, delete releases relay buffers, source registration, and write ticket (preallocated slabs may stay physically mapped). \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Transaction handling.}
+\texttt{Placement.dispatch} locks each planning transaction and rolls back byte charges and virtual queues on planning errors. If a transport failure occurs after launch and leaves a remote read in an indeterminate state, AffTopo retains the reservation rather than expiring leases on a timer, and rejects requests carrying stale Master epochs.
+
+\subsubsection{Zero-Stretch Topology Graph and FIFO Dijkstra Routing}
+\label{sec:zero-stretch-routing}
+
+AffTopo models the heterogeneous cluster as a directed graph $G=(V,E)$ calibrated from \emph{directional} measurements of every usable channel: large transfers establish effective bandwidth (converted from decimal Gbit/s to MiB/s as $\text{Gbit/s}\times 10^9/(8\times 2^{20})$), and 8~KiB probes estimate per-hop delay proxies. Rather than building an unweighted logical overlay---which can route flows unknowingly across slow WAN links multiple times (introducing latency stretch)---edges explicitly expose real transport tiers (RDMA, TCP, HTTP relays) and track virtual serialization availability $\mathrm{available}[u,v]$. Figure~\ref{fig:fifo-routes} shows how a queued transfer can change the preferred relay even when link rates stay fixed.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/06A-routing-motivation.png}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/06B-routing-design.png}
+  \caption{Block size and queueing change route costs. Relaying through \texttt{local} saves about 1~ms for 8~KiB and 1.94~s for 256~MiB (top). A 100~ms queue at \texttt{local} makes \texttt{fast} the earliest route for the next large block (bottom).}
+  \Description{For 256 MiB the local path takes 263.8 milliseconds before queueing and 363.8 milliseconds after queueing. The alternative through fast takes 333.6 milliseconds.}
+  \label{fig:fifo-routes}
+\end{figure}
+
+\textbf{Earliest-arrival routing.}
+For an encoded block of $b$ bytes traversing edge $u\to v$ with effective bandwidth $B_{uv}$ (MiB/s), queue delay $q_{uv}$ (ms), and propagation latency $\delta_{uv}$ (ms), \texttt{Router.\_tree} computes earliest arrival times (in seconds):
+\begin{equation}
+  \begin{aligned}
+    \mathrm{start}_{uv} &= \max\!\bigl(\mathrm{arrival}[u],\, \mathrm{available}[u,v]\bigr), \\
+    \mathrm{free}_{uv}  &= \mathrm{start}_{uv} + \frac{q_{uv}}{1000} + \frac{b}{B_{uv}\cdot 2^{20}}, \\
+    \mathrm{ETA}[v]     &= \mathrm{free}_{uv} + \frac{\delta_{uv}}{1000}.
+  \end{aligned}
+  \label{eq:fifo-dijkstra}
+\end{equation}
+Because a later arrival cannot overtake an earlier one on a FIFO link, Dijkstra settles each node once in heap order starting from the source's monotonic timestamp, excluding intermediate relays with insufficient free capacity. Upon selection, $\mathrm{available}[u,v]$ advances to $\mathrm{free}_{uv}$ (serialization finish), while propagation delays only affect downstream arrival. \texttt{Router.plan} returns a single path; \texttt{Router.broadcast} retains a shared-prefix tree for multiple destinations. At read time, \texttt{Placement.\_read} compares only local/direct access to the original and final staged copy without triggering another multi-hop search.
+
+\textbf{Size-aware path selection.}
+In our measured cross-region graph, \texttt{slow}$\to$\texttt{train} offers 0.992~Gbit/s at 43.102~ms, whereas relaying via \texttt{local} traverses 9.990~Gbit/s (42.109~ms) and 320.015~Gbit/s (0.033~ms). A controlled hop through \texttt{local} eliminates congestion stretch: for a 256~MiB block, predicted transfer drops from 2,207.904 to 263.816~ms (1,944.088~ms saved), whereas for an 8~KiB message the modeled edge is only 1.019~ms (43.168 vs.\ 42.149~ms), small enough that an extra handshake can reverse it (as observed when routing $\sim$2.2~MiB of compressed top-$p$ traces). Large and small fields are therefore routed independently. Participating writers share virtual queue predictions through the Master. In online weight mode, \texttt{Placement.\_broadcast} runs Dijkstra over established channels and sizes the reusable block to the smallest participant budget, yielding a single-buffer tree under independent-link costs.
+
+\subsubsection{Joint Broadcast Trees and Scheduling via CP-SAT}
+\label{sec:cpsat-broadcast}
+
+During policy synchronization, selecting shortest-path trees per chunk in isolation fails under two real hardware constraints: (1) two outgoing edges from the same rank contend for a single transmit (TX) port, and (2) a memory-constrained relay holding chunk~0 for a downstream peer may be unable to receive chunk~1 until forwarding completes. Figure~\ref{fig:broadcast-trees} illustrates both constraints and the resulting schedule for the first two chunks.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/07A-broadcast-motivation.png}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/07B-broadcast-design.png}
+  \caption{Broadcasting 433.6~MiB to three targets. Direct sends share one transmit port, and a 64~MiB relay cannot buffer two 56~MiB chunks (top). CP-SAT schedules different trees for successive chunks under these limits (bottom).}
+  \Description{In the limited-memory simulation the scheduled broadcast takes 451.616 milliseconds, compared with 549.672 for a fixed tree and 4,021.173 for direct fan-out.}
+  \label{fig:broadcast-trees}
+\end{figure}
+
+AffTopo therefore solves policy broadcast offline via OR-Tools CP-SAT (\texttt{weight\_broadcast.solve}). Unlike fixed overlays, it selects a directed spanning tree \emph{per chunk} and schedules all chunks jointly. Dijkstra supplies a feasibility check and lower bound without fixing candidate edges. Table~\ref{tab:cpsat-model} summarizes the decision variables and constraints.
+
+\begin{table}[htbp]
+  \caption{CP-SAT formulation for joint multi-chunk policy broadcast scheduling.}
+  \label{tab:cpsat-model}
+  \centering
+  \footnotesize
+  \begin{tabular}{@{}p{0.25\columnwidth}p{0.68\columnwidth}@{}}
+    \toprule
+    Component & Formulation \\
+    \midrule
+    Parent selection & Boolean per (chunk $i$, candidate edge). Each active non-source node has exactly one incoming edge; every target must be active. \\
+    Causality & Source materializes a slice before sending; relays receive a full chunk before forwarding. Strictly positive durations rule out cycles. \\
+    Port reservation & Optional interval occupies sender TX and receiver RX for $\lceil q + \delta + \text{ser} \rceil$ in microseconds. Each rank has 1 TX and 1 RX port; same-direction intervals cannot overlap. \\
+    Memory lifetime & Source holds a chunk from first send to last completion; receiver holds from receive start to last dependent send finish. Overlapping bytes cannot exceed $\text{capacity} - \text{occupied}$. \\
+    Objective & Minimize latest delivery time across all targets. Search candidate chunk sizes (e.g., 56--256~MiB, shorter final chunk) and record solver status, lower bound, and gap. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Verification and execution.}
+An independent checker (\texttt{verify}) replays all causal dependencies, port occupancy, peak memory, and deliveries. A zero optimality gap certifies schedule optimality for that chunk size under the port and memory model. At runtime, \texttt{ArtifactPeer} accepts either \texttt{master} (online tree) or an exported CP-SAT \texttt{plan} in \texttt{PRL\_WEIGHT\_CONFIG}, or omits both to build per-buffer trees via \texttt{schedule}. The executor replays the schedule across payload windows (shortening the final window), advancing strictly on real read completions and downstream acknowledgments while using planned times for event ordering. Relays hold each registered block until the final downstream acknowledgment, and each recipient verifies file inventory and digest before committing the version. Staging budgets cover in-flight blocks separately from persistent storage for the inactive model.
+
+\textbf{Design comparison.}
+In a 433.6~MiB synthetic three-target broadcast simulation, CP-SAT reduces makespan across three memory regimes relative to direct fan-out and a fixed binomial tree (\texttt{train}$\to$\texttt{local}, \texttt{train}$\to$\texttt{fast}, \texttt{local}$\to$\texttt{slow}): under tight asymmetric budgets (128/96/128/64~MiB free on \texttt{train}/\texttt{local}/\texttt{fast}/\texttt{slow}), CP-SAT chooses 56~MiB chunks (peaks 112/56/112/56~MiB) and finishes in 451.616~ms versus 4,021.173~ms direct ($8.90\times$) and 549.672~ms fixed tree ($1.22\times$). In a four-host Mooncake TCP integration test (three updates, median publish-to-acknowledgment), scheduled trees reach 4.059~s versus 7.987~s direct ($1.97\times$), 4.132~s fixed tree, and 4.245~s online per-block tree, where publish-to-acknowledgment timing includes file I/O, checksum verification, and acknowledgment handling.

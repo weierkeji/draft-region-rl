@@ -1,0 +1,12 @@
+% !TeX root = ../../main.tex
+\subsection{Effect of R3 Compression on Reward}
+\label{sec:r3-quality}
+Discarding the score order of the selected experts preserved training quality in our 30-step experiment. The encoder sorts expert IDs within each token and layer before applying Zstandard at level~9. During replay the trainer uses those IDs to retrieve the corresponding router scores and compute gate weights (Section~\ref{sec:replay-compression}). Training rewards followed similar trajectories with compressed and raw R3 (Figure~\ref{fig:r3-rewards}). At step~30, mean reward on 228 held-out problems was approximately 0.77 with compressed R3 and 0.70 with raw R3.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f290g.png}
+  \caption{Mean reward with raw and compressed R3 during training (left) and on 228 held-out problems (right).}
+  \Description{Dashed blue circles denote raw R3 and solid orange squares denote sorted R3 with Zstandard level 9. Both training curves dip near 0.58 at step 6 and finish above 0.9. Holdout rewards are close at step 20 and finish near 0.70 for raw R3 and 0.77 for compressed R3.}
+  \label{fig:r3-rewards}
+\end{figure}

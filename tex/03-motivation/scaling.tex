@@ -1,0 +1,28 @@
+% !TeX root = ../../main.tex
+\subsection{Blindly Adding GPUs Can Degrade Throughput}
+\label{sec:motivation-scaling}
+
+A natural instinct when rollout generation dominates step time is to enroll every available GPU across regions.
+However, in synchronous geo-distributed RL, end-to-end throughput depends on the coupled sum of policy synchronization, rollout generation, experience return, and policy training rather than aggregate generation rate alone.
+Splitting a batch evenly across heterogeneous nodes leaves faster replicas idle while slower or contended workers become stragglers~\cite{he2026hetrl,ruan2027aurorarl}, and activating an additional host imposes a fixed policy-broadcast penalty even if it executes only a handful of trajectories.
+
+Measurements from our Qwen3.6-35B-A3B study (detailed in Section~\ref{sec:model-accuracy} and Table~\ref{tab:full-sync-accuracy}) illustrate two concrete failure modes of naive GPU expansion:
+\begin{itemize}
+  \item \textbf{Extra remote GPUs can worsen step time.}
+  Adding four TP2 rollout replicas on a third, bandwidth- and compute-restricted eight-H200 host (66 of 132 streaming multiprocessors, roughly 80~GiB/GPU, and a 4.19~Gbps weight link) reduces predicted generation time by 51.49~s per step.
+  Yet sending an extra 70.33~GB policy copy raises predicted weight-transfer time from 18.10 to 134.32~s (measured network transfers increase from 25.20 to 194.83~s over three updates).
+  Including return traffic, total predicted rollout-plus-transfer time \emph{rises} from 592.35 to 658.08~s per step.
+
+  \item \textbf{Maximizing rollout throughput misses the end-to-end optimum.}
+  Even among unrestricted hosts, choosing a deployment solely by standalone rollout throughput selects $12\times\mathrm{TP2}$ (10,317.5 output tokens/s during rollout).
+  With full weight updates, however, $8\times\mathrm{TP2}$ delivers 7.2\% higher end-to-end throughput (3,885.6 vs.\ 3,624.5 output tokens/s) while using eight fewer rollout GPUs.
+\end{itemize}
+
+Beyond deciding how many rollout GPUs to activate, effective orchestration aligns \emph{both} roles and communication origins with hardware capabilities.
+First, deciding which nodes host training versus rollout matters under asymmetric link bandwidth and memory ceilings, because training hosts govern gradient-sync overhead and the source of updated checkpoints.
+Second, parallelism widths (e.g., TP widths across rollout replicas, potentially mixing layouts on the same host, alongside trainer parallelism) trade off compute efficiency, KV-cache capacity, and intra-host communication.
+Third, multi-turn agentic workloads tie request grouping to prefix-cache reuse: sending a single stray trajectory for a task to a remote replica can trigger prefix recomputation and delay the entire group.
+Finally, rooting every policy broadcast at a fixed trainer node can pin outbound weight transfers to a congested uplink when another well-connected host offers faster peering to downstream subclusters.
+
+\noindent\textbf{Implication.}
+Avoiding negative scaling requires \emph{role--resource affinity} (\textbf{AffPlace}): a control plane that jointly models both rollout and training phases to choose active nodes per role, per-node parallelism configurations, and the broadcast root node that minimizes end-to-end iteration time.

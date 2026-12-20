@@ -1,0 +1,44 @@
+% !TeX root = ../../main.tex
+\subsection{Non-Standardized Network Topologies}
+\label{sec:motivation-topology}
+
+Most distributed-training collectives assume standardized, symmetric fabrics---such as rail-optimized RDMA or balanced Fat-Tree networks---where any two nodes communicate at comparable bandwidth and uniform ring or binary-tree schedules approach optimality.
+Geo-distributed RL clusters violate this assumption at nearly every tier.
+As depicted in Figure~\ref{fig:cross-region-topology}, a single job routinely bridges NVLink inside a node, high-speed RDMA within a primary subcluster (e.g., 200~Gbps RoCE in Figure~\ref{fig:cross-region-topology}, or 1,274.33~Gbps RDMA in our evaluation cluster), tens-of-Gbps LAN/TCP links to adjacent pools (e.g., 30--31~Gbps), and narrow 1--10~Gbps WAN links across regions~\cite{ruan2027aurorarl}.
+
+Ignoring this irregular hierarchy triggers three avoidable inefficiencies:
+\begin{itemize}
+  \item \textbf{Redundant WAN crossings and broadcast stretch.}
+  Unicast pushes from the trainer to every remote host duplicate the same checkpoint over scarce inter-region links.
+  Conversely, topology-agnostic overlay trees can inadvertently route flows across a slow WAN edge more than once (non-zero stretch), wasting orders of magnitude more latency than intra-region fan-out over RDMA or LAN.
+
+  \item \textbf{Centralized storage hotspots.}
+  Staging all trajectories and R3 traces on a single storage node forces remote workers to push experiences upstream during rollout and then forces trainer ranks in another subcluster to pull the same data back across contended links.
+  Decoupling storage placement from consumer location turns asymmetric links into bidirectional bottlenecks.
+
+  \item \textbf{Memory-blind experience placement.}
+  Buffering compressed or raw rollout traces uniformly across hosts overlooks heterogeneous memory budgets (such as the restricted $\sim$80~GiB/GPU node versus unrestricted H200 hosts in our testbed), risking memory exhaustion, premature eviction, or repeated remote fetches.
+\end{itemize}
+
+\noindent\textbf{Implication.}
+Operating efficiently over arbitrary multi-tier links requires \emph{traffic--topology affinity} (\textbf{AffTopo}): pairing distributed, memory-aware experience storage with zero-stretch graph modeling and solver-synthesized (CP-SAT) broadcast trees that match every transfer to the underlying physical topology.
+Table~\ref{tab:affrl-pillars} summarizes how the three bottlenecks map directly onto AffRL's architecture.
+
+\begin{table}[htbp]
+  \caption{Mapping geo-distributed RL bottlenecks to AffRL's affinity-aware subsystems.}
+  \label{tab:affrl-pillars}
+  \centering
+  \small
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    Bottleneck & Core Mechanism & AffRL Pillar \\
+    \midrule
+    Transfer \& I/O & Reorder, compress, CP-native & \textbf{AffFlow} \\
+                    & chunking, rank-direct read   & (Data plane) \\
+    Negative scaling & Joint rollout/trainer model, & \textbf{AffPlace} \\
+                     & parallelism \& root choice   & (Control plane) \\
+    Irregular fabric & Distributed memory-aware store, & \textbf{AffTopo} \\
+                     & zero-stretch graph, CP-SAT tree & (Topology layer) \\
+    \bottomrule
+  \end{tabular}
+\end{table}

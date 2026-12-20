@@ -1,0 +1,54 @@
+% Use ACM Article class, with review options for anonymous conference submission 
+\documentclass[sigconf,anon,review]{acmart}
+
+% Package for balancing columns on final page
+\usepackage{balance}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{enumitem}
+
+% Tighten list indentation for two-column sigconf layout
+\setlist[itemize]{leftmargin=*, labelsep=0.45em, itemsep=2pt, topsep=3pt, parsep=0pt}
+\setlist[enumerate]{leftmargin=*, labelsep=0.45em, itemsep=2pt, topsep=3pt, parsep=0pt}
+
+% Copyright and Conference settings -- mostly supressed for submission
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\settopmatter{printacmref=false, printccs=false, printfolios=true}
+\acmConference{ACM SIGCOMM 2027 Conference}{August 8--12, 2027}{Bangkok, Thailand}
+
+% Title Block
+\title{}
+
+% Author Block
+\author{}
+
+\begin{document}
+
+%% BEGIN BODY
+\begin{abstract}
+  \relax % Keep the heading visible while the abstract is empty.
+\end{abstract}
+
+\maketitle
+
+\input{tex/01-introduction/main}
+\input{tex/02-background/main}
+\input{tex/03-motivation/main}
+\input{tex/04-system-design/main}
+\input{tex/05-implementation/main}
+\input{tex/06-evaluation/main}
+\input{tex/07-discussion/main}
+\input{tex/08-related-work/main}
+\input{tex/09-conclusion/main}
+
+%%% END BODY
+
+\begin{acks}
+\end{acks}
+
+\balance
+
+\bibliographystyle{ACM-Reference-Format-citation-order}
+\bibliography{reference,background}
+
+\end{document}

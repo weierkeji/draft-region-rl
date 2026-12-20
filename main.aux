@@ -1,0 +1,226 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\citation{liu2026geoorchestra}
+\citation{ma2026r3}
+\citation{ruan2027aurorarl}
+\citation{sheng2025hybridflow}
+\citation{mei2025real}
+\citation{he2026hetrl}
+\citation{ruan2027aurorarl}
+\@writefile{toc}{\contentsline {section}{Abstract}{1}{section*.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{1}{section.1}\protected@file@percent }
+\newlabel{sec:intro}{{1}{1}{Introduction}{section.1}{}}
+\citation{kimik15,mimo7b,qwenmath,qwen3report,deepseekmath,deepseekr1}
+\citation{glm4,qwen25,deepseekv2,deepseekv3}
+\citation{qwen3vl,kimi25}
+\citation{kimik2,kimik3,mimoflash,mimo26,glm45,glm5,qwencoder,deepseekv4,deepseekv41}
+\citation{sheng2025hybridflow,intellect3}
+\citation{kimik15,kimik2,glm45}
+\citation{streamrl,intellect3}
+\citation{kimik2}
+\citation{kimi25,glm5,qwencoder}
+\citation{mimo7b,mimo26}
+\citation{mimo26}
+\citation{deepseekmath,deepseekv3,qwen25}
+\citation{qwenmath}
+\citation{glm45,kimik3,deepseekv41}
+\citation{glm45,areal,intellect3}
+\citation{deepseekv41}
+\citation{areal,qi2025fp16}
+\citation{kimi25,glm5}
+\citation{shazeer2017moe}
+\citation{ma2026r3,mimoflash,mimo26,deepseekv41,nemor3}
+\citation{deepseekv32,mimo26}
+\citation{kimi25,glm5}
+\citation{qwen35a3b}
+\citation{miahi2026pulse}
+\citation{ruan2027aurorarl,auroracode}
+\citation{intellect2}
+\citation{he2026hetrl}
+\citation{nvidiaspectrum}
+\citation{he2026hetrl}
+\@writefile{toc}{\contentsline {section}{\numberline {2}Background}{2}{section.2}\protected@file@percent }
+\newlabel{sec:background}{{2}{2}{Background}{section.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}Policy Checkpoints and Rollout Traces}{2}{subsection.2.1}\protected@file@percent }
+\newlabel{sec:distributed-rl}{{2.1}{2}{Policy Checkpoints and Rollout Traces}{subsection.2.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.2}Asynchronous RL and Training--Inference Consistency}{2}{subsection.2.2}\protected@file@percent }
+\newlabel{sec:async-rl}{{2.2}{2}{Asynchronous RL and Training--Inference Consistency}{subsection.2.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.3}Cross-Region Communication and Network Configuration}{2}{subsection.2.3}\protected@file@percent }
+\newlabel{sec:cross-region}{{2.3}{2}{Cross-Region Communication and Network Configuration}{subsection.2.3}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {3}Motivation}{2}{section.3}\protected@file@percent }
+\newlabel{sec:motivation}{{3}{2}{Motivation}{section.3}{}}
+\citation{ma2026r3}
+\citation{qwen2026qwen35}
+\citation{qwen2025qwen3}
+\citation{hendrycks2021math}
+\citation{he2026hetrl,ruan2027aurorarl}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces Cross-region RL training with multiple homogeneous GPU subclusters, with fast interconnects within subclusters but slower interconnects across them.}}{3}{figure.caption.3}\protected@file@percent }
+\providecommand*\caption@xref[2]{\@setref\relax\@undefined{#1}}
+\newlabel{fig:cross-region-topology}{{1}{3}{Cross-region RL training with multiple homogeneous GPU subclusters, with fast interconnects within subclusters but slower interconnects across them}{figure.caption.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Data Transfer and I/O Bottlenecks}{3}{subsection.3.1}\protected@file@percent }
+\newlabel{sec:replay-background}{{3.1}{3}{Data Transfer and I/O Bottlenecks}{subsection.3.1}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Expert selections for 16 consecutive tokens in layer 24. The highlighted cells mark experts 50, 104, and 116, which both \emph  {need} and \emph  {to} select.}}{3}{figure.caption.4}\protected@file@percent }
+\newlabel{fig:replay-overlap}{{2}{3}{Expert selections for 16 consecutive tokens in layer 24. The highlighted cells mark experts 50, 104, and 116, which both \emph {need} and \emph {to} select}{figure.caption.4}{}}
+\citation{ruan2027aurorarl}
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces Fraction of token positions selecting each expert in layer 24, ranked from most to least frequent. The dashed line marks uniform selection.}}{4}{figure.caption.5}\protected@file@percent }
+\newlabel{fig:replay-frequency}{{3}{4}{Fraction of token positions selecting each expert in layer 24, ranked from most to least frequent. The dashed line marks uniform selection}{figure.caption.5}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Ten most frequently selected expert IDs in layers 24 and 47. Each bar gives the percentage of token positions selecting that ID in the corresponding layer.}}{4}{figure.caption.6}\protected@file@percent }
+\newlabel{fig:replay-layers}{{4}{4}{Ten most frequently selected expert IDs in layers 24 and 47. Each bar gives the percentage of token positions selecting that ID in the corresponding layer}{figure.caption.6}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Blindly Adding GPUs Can Degrade Throughput}{4}{subsection.3.2}\protected@file@percent }
+\newlabel{sec:motivation-scaling}{{3.2}{4}{Blindly Adding GPUs Can Degrade Throughput}{subsection.3.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}Non-Standardized Network Topologies}{4}{subsection.3.3}\protected@file@percent }
+\newlabel{sec:motivation-topology}{{3.3}{4}{Non-Standardized Network Topologies}{subsection.3.3}{}}
+\citation{collet2021zstandard}
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Mapping geo-distributed RL bottlenecks to AffRL's affinity-aware subsystems.}}{5}{table.caption.7}\protected@file@percent }
+\newlabel{tab:affrl-pillars}{{1}{5}{Mapping geo-distributed RL bottlenecks to AffRL's affinity-aware subsystems}{table.caption.7}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {4}System Design}{5}{section.4}\protected@file@percent }
+\newlabel{sec:design}{{4}{5}{System Design}{section.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}AffFlow: Consumer-Affinity Experience Data Plane}{5}{subsection.4.1}\protected@file@percent }
+\newlabel{sec:affflow}{{4.1}{5}{AffFlow: Consumer-Affinity Experience Data Plane}{subsection.4.1}{}}
+\newlabel{sec:replay-compression}{{4.1.1}{5}{Layer-Major Canonical Reordering and Frame Compression}{subsubsection.4.1.1}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {4.1.1}Layer-Major Canonical Reordering and Frame Compression}{5}{subsubsection.4.1.1}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Router replay payload for 128 Qwen3-30B-A3B rollouts. ID order denotes sorting within each top-eight set.}}{5}{table.caption.10}\protected@file@percent }
+\newlabel{tab:replay-sizes}{{2}{5}{Router replay payload for 128 Qwen3-30B-A3B rollouts. ID order denotes sorting within each top-eight set}{table.caption.10}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces One policy update in AffRL. Rollout workers encode routing decisions, trainer ranks fetch their assigned frames, and the trainer broadcasts the updated policy.}}{6}{figure.caption.8}\protected@file@percent }
+\newlabel{fig:overview}{{5}{6}{One policy update in AffRL. Rollout workers encode routing decisions, trainer ranks fetch their assigned frames, and the trainer broadcasts the updated policy}{figure.caption.8}{}}
+\newlabel{sec:cp-chunking}{{4.1.2}{6}{CP-Native Chunking and Rank-Direct Reads}{subsubsection.4.1.2}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {4.1.2}CP-Native Chunking and Rank-Direct Reads}{6}{subsubsection.4.1.2}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Comparison of storage-read paths for $N$ context-parallel ranks over one PP stage's payload of size $B$.}}{6}{table.caption.11}\protected@file@percent }
+\newlabel{tab:cp-read-paths}{{3}{6}{Comparison of storage-read paths for $N$ context-parallel ranks over one PP stage's payload of size $B$}{table.caption.11}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces R3 encoding for batch C. Token-major storage separates successive rows of the same layer by 320 bytes (top). Sorting expert IDs and grouping rows by layer reduces the Zstd payload from 2.027 to 1.599\nonbreakingspace GB (bottom).}}{7}{figure.caption.9}\protected@file@percent }
+\newlabel{fig:r3-codec}{{6}{7}{R3 encoding for batch C. Token-major storage separates successive rows of the same layer by 320 bytes (top). Sorting expert IDs and grouping rows by layer reduces the Zstd payload from 2.027 to 1.599~GB (bottom)}{figure.caption.9}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces Frame reads and decoded rows for a 128-token target document with 4 leading tokens under CP4 (internal cuts at 29, 62, and 95).}}{7}{table.caption.13}\protected@file@percent }
+\newlabel{tab:cp4-layouts}{{4}{7}{Frame reads and decoded rows for a 128-token target document with 4 leading tokens under CP4 (internal cuts at 29, 62, and 95)}{table.caption.13}{}}
+\newlabel{eq:cp-counting}{{1}{7}{CP-Native Chunking and Rank-Direct Reads}{equation.1}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {7}{\ignorespaces CP4 reads with four leading tokens. Three frames are shared on both grids. Halving frame width from 32 tokens (top) to 16 (bottom) reduces duplicate rows from 96 to 48.}}{7}{figure.caption.12}\protected@file@percent }
+\newlabel{fig:cp-aligned}{{7}{7}{CP4 reads with four leading tokens. Three frames are shared on both grids. Halving frame width from 32 tokens (top) to 16 (bottom) reduces duplicate rows from 96 to 48}{figure.caption.12}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {8}{\ignorespaces Frame sharing under packed CP. Moving four tokens from before to after the target shifts the shared frames (top left). At CP32, 31 of 64 frames have two readers (top right). Finer grids reduce duplicate rows (bottom left), and packing offsets determine which rank boundaries align with frame edges (bottom right).}}{8}{figure.caption.14}\protected@file@percent }
+\newlabel{fig:cp-shift}{{8}{8}{Frame sharing under packed CP. Moving four tokens from before to after the target shifts the shared frames (top left). At CP32, 31 of 64 frames have two readers (top right). Finer grids reduce duplicate rows (bottom left), and packing offsets determine which rank boundaries align with frame edges (bottom right)}{figure.caption.14}{}}
+\newlabel{eq:cp-dup-bytes}{{2}{8}{CP-Native Chunking and Rank-Direct Reads}{equation.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces Reader-counting rules across packing boundary cases.}}{8}{table.caption.15}\protected@file@percent }
+\newlabel{tab:cp-boundary-cases}{{5}{8}{Reader-counting rules across packing boundary cases}{table.caption.15}{}}
+\citation{liu2026geoorchestra}
+\newlabel{sec:decode-overlap}{{4.1.3}{9}{Overlapping Decode with Cross-Request Transfer}{subsubsection.4.1.3}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {4.1.3}Overlapping Decode with Cross-Request Transfer}{9}{subsubsection.4.1.3}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {9}{\ignorespaces Serial reads and decoding (top) versus two requests in flight (bottom). The idealized schedule saves two slots across three requests. In run\nonbreakingspace C, reads overlap 0.777 of 0.856\nonbreakingspace s of decode wall time.}}{9}{figure.caption.17}\protected@file@percent }
+\newlabel{fig:r3-prefetch}{{9}{9}{Serial reads and decoding (top) versus two requests in flight (bottom). The idealized schedule saves two slots across three requests. In run~C, reads overlap 0.777 of 0.856~s of decode wall time}{figure.caption.17}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}AffPlace: Role--Resource Affinity Control Plane}{9}{subsection.4.2}\protected@file@percent }
+\newlabel{sec:affplace}{{4.2}{9}{AffPlace: Role--Resource Affinity Control Plane}{subsection.4.2}{}}
+\newlabel{sec:sync-model}{{4.2.1}{9}{Synchronous Rollout Planning}{subsubsection.4.2.1}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {4.2.1}Synchronous Rollout Planning}{9}{subsubsection.4.2.1}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces CP32 packed replay timings across chunk granularities (512 synthetic documents, 4 per micro-batch, 4 trainer hosts, ordinary Zstandard). ``Publish + read'' sums last publication (including the randomized 150\nonbreakingspace s arrival window) and one packed read (decompression, assembly, auxiliary HTTP columns, and hash checks).}}{10}{table.caption.16}\protected@file@percent }
+\newlabel{tab:cp-grid}{{6}{10}{CP32 packed replay timings across chunk granularities (512 synthetic documents, 4 per micro-batch, 4 trainer hosts, ordinary Zstandard). ``Publish + read'' sums last publication (including the randomized 150~s arrival window) and one packed read (decompression, assembly, auxiliary HTTP columns, and hash checks)}{table.caption.16}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {7}{\ignorespaces Matched-input Qwen3.6-35B-A3B compression (decimal GB, Zstd level\nonbreakingspace 1, 16 threads; savings vs.\ ordinary Zstd) and online cross-request decode overlap across eight trainer processes.}}{10}{table.caption.18}\protected@file@percent }
+\newlabel{tab:r3-online}{{7}{10}{Matched-input Qwen3.6-35B-A3B compression (decimal GB, Zstd level~1, 16 threads; savings vs.\ ordinary Zstd) and online cross-request decode overlap across eight trainer processes}{table.caption.18}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {10}{\ignorespaces Rollout allocation across three hosts. The H200/L40S deployment (top) assigns 52, 52, and 24 answers (bottom). The cycle rates below the allocation come from a separate H200 study with a resource-limited third host.}}{10}{figure.caption.19}\protected@file@percent }
+\newlabel{fig:rollout-sites}{{10}{10}{Rollout allocation across three hosts. The H200/L40S deployment (top) assigns 52, 52, and 24 answers (bottom). The cycle rates below the allocation come from a separate H200 study with a resource-limited third host}{figure.caption.19}{}}
+\newlabel{eq:sync-throughput}{{3}{10}{Synchronous Rollout Planning}{equation.3}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces Notation for synchronous rollout planning.}}{10}{table.caption.20}\protected@file@percent }
+\newlabel{tab:sync-notation}{{8}{10}{Notation for synchronous rollout planning}{table.caption.20}{}}
+\newlabel{eq:sync-batches}{{4}{10}{Synchronous Rollout Planning}{equation.4}{}}
+\newlabel{eq:sync-host}{{5}{10}{Synchronous Rollout Planning}{equation.5}{}}
+\newlabel{eq:sync-links}{{6}{11}{Synchronous Rollout Planning}{equation.6}{}}
+\newlabel{eq:sync-milp}{{7}{11}{Synchronous Rollout Planning}{equation.7}{}}
+\@writefile{loa}{\contentsline {algorithm}{\numberline {1}{\ignorespaces Synchronous rollout allocation}}{11}{algorithm.1}\protected@file@percent }
+\newlabel{alg:sync-plan}{{1}{11}{Synchronous rollout allocation}{algorithm.1}{}}
+\newlabel{sec:role-asymmetry}{{4.2.2}{11}{Trainer Placement, Directional Asymmetry, and Broadcast Root Selection}{subsubsection.4.2.2}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {4.2.2}Trainer Placement, Directional Asymmetry, and Broadcast Root Selection}{11}{subsubsection.4.2.2}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {9}{\ignorespaces Mapping AffPlace orchestration choices to runtime configuration.}}{11}{table.caption.21}\protected@file@percent }
+\newlabel{tab:planner-config}{{9}{11}{Mapping AffPlace orchestration choices to runtime configuration}{table.caption.21}{}}
+\newlabel{sec:async-extension}{{4.2.3}{12}{Extension to Asynchronous RL}{subsubsection.4.2.3}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {4.2.3}Extension to Asynchronous RL}{12}{subsubsection.4.2.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}AffTopo: Traffic--Topology Affinity Layer}{12}{subsection.4.3}\protected@file@percent }
+\newlabel{sec:afftopo}{{4.3}{12}{AffTopo: Traffic--Topology Affinity Layer}{subsection.4.3}{}}
+\newlabel{sec:mem-placement}{{4.3.1}{12}{Distributed Memory-Aware Experience Placement}{subsubsection.4.3.1}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {4.3.1}Distributed Memory-Aware Experience Placement}{12}{subsubsection.4.3.1}\protected@file@percent }
+\newlabel{eq:mem-accounting}{{8}{12}{Distributed Memory-Aware Experience Placement}{equation.8}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {11}{\ignorespaces Relay capacity and field placement. Only relay C can hold the entire 96\nonbreakingspace MiB field (top). Two 48\nonbreakingspace MiB blocks fit on A and B and travel concurrently (bottom), reducing modeled arrival time from 770 to 122\nonbreakingspace ms.}}{12}{figure.caption.22}\protected@file@percent }
+\newlabel{fig:relay-placement}{{11}{12}{Relay capacity and field placement. Only relay C can hold the entire 96~MiB field (top). Two 48~MiB blocks fit on A and B and travel concurrently (bottom), reducing modeled arrival time from 770 to 122~ms}{figure.caption.22}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {10}{\ignorespaces Lifecycle of memory-aware experience placement in the custom Mooncake Master.}}{12}{table.caption.23}\protected@file@percent }
+\newlabel{tab:mem-lifecycle}{{10}{12}{Lifecycle of memory-aware experience placement in the custom Mooncake Master}{table.caption.23}{}}
+\newlabel{sec:zero-stretch-routing}{{4.3.2}{12}{Zero-Stretch Topology Graph and FIFO Dijkstra Routing}{subsubsection.4.3.2}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {4.3.2}Zero-Stretch Topology Graph and FIFO Dijkstra Routing}{12}{subsubsection.4.3.2}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {12}{\ignorespaces Block size and queueing change route costs. Relaying through \texttt  {local} saves about 1\nonbreakingspace ms for 8\nonbreakingspace KiB and 1.94\nonbreakingspace s for 256\nonbreakingspace MiB (top). A 100\nonbreakingspace ms queue at \texttt  {local} makes \texttt  {fast} the earliest route for the next large block (bottom).}}{13}{figure.caption.24}\protected@file@percent }
+\newlabel{fig:fifo-routes}{{12}{13}{Block size and queueing change route costs. Relaying through \texttt {local} saves about 1~ms for 8~KiB and 1.94~s for 256~MiB (top). A 100~ms queue at \texttt {local} makes \texttt {fast} the earliest route for the next large block (bottom)}{figure.caption.24}{}}
+\newlabel{eq:fifo-dijkstra}{{9}{13}{Zero-Stretch Topology Graph and FIFO Dijkstra Routing}{equation.9}{}}
+\newlabel{sec:cpsat-broadcast}{{4.3.3}{13}{Joint Broadcast Trees and Scheduling via CP-SAT}{subsubsection.4.3.3}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {4.3.3}Joint Broadcast Trees and Scheduling via CP-SAT}{13}{subsubsection.4.3.3}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {11}{\ignorespaces CP-SAT formulation for joint multi-chunk policy broadcast scheduling.}}{13}{table.caption.26}\protected@file@percent }
+\newlabel{tab:cpsat-model}{{11}{13}{CP-SAT formulation for joint multi-chunk policy broadcast scheduling}{table.caption.26}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {13}{\ignorespaces Broadcasting 433.6\nonbreakingspace MiB to three targets. Direct sends share one transmit port, and a 64\nonbreakingspace MiB relay cannot buffer two 56\nonbreakingspace MiB chunks (top). CP-SAT schedules different trees for successive chunks under these limits (bottom).}}{14}{figure.caption.25}\protected@file@percent }
+\newlabel{fig:broadcast-trees}{{13}{14}{Broadcasting 433.6~MiB to three targets. Direct sends share one transmit port, and a 64~MiB relay cannot buffer two 56~MiB chunks (top). CP-SAT schedules different trees for successive chunks under these limits (bottom)}{figure.caption.25}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5}Implementation}{14}{section.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {6}Evaluation}{14}{section.6}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.1}Experimental Setup}{14}{subsection.6.1}\protected@file@percent }
+\newlabel{sec:setup}{{6.1}{14}{Experimental Setup}{subsection.6.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.2}Accuracy of Performance Modeling}{14}{subsection.6.2}\protected@file@percent }
+\newlabel{sec:model-accuracy}{{6.2}{14}{Accuracy of Performance Modeling}{subsection.6.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {12}{\ignorespaces End-to-end throughput with full weight updates. Predictions are rounded to the nearest 10 output tokens/s.}}{14}{table.caption.27}\protected@file@percent }
+\newlabel{tab:full-sync-accuracy}{{12}{14}{End-to-end throughput with full weight updates. Predictions are rounded to the nearest 10 output tokens/s}{table.caption.27}{}}
+\bibstyle{ACM-Reference-Format-citation-order}
+\bibdata{reference,background}
+\bibcite{liu2026geoorchestra}{{1}{2026}{{Liu et~al\mbox  {.}}}{{}}}
+\bibcite{ma2026r3}{{2}{2026}{{Ma et~al\mbox  {.}}}{{}}}
+\bibcite{ruan2027aurorarl}{{3}{2027}{{Ruan et~al\mbox  {.}}}{{}}}
+\bibcite{sheng2025hybridflow}{{4}{2025}{{Sheng et~al\mbox  {.}}}{{}}}
+\bibcite{mei2025real}{{5}{2025}{{Mei et~al\mbox  {.}}}{{}}}
+\bibcite{he2026hetrl}{{6}{2026}{{He et~al\mbox  {.}}}{{}}}
+\bibcite{kimik15}{{7}{2025a}{{Kimi Team}}{{}}}
+\bibcite{mimo7b}{{8}{2025}{{Xiaomi LLM-Core Team}}{{}}}
+\bibcite{qwenmath}{{9}{2024}{{Yang et~al\mbox  {.}}}{{}}}
+\bibcite{qwen3report}{{10}{2025}{{Yang et~al\mbox  {.}}}{{}}}
+\bibcite{deepseekmath}{{11}{2024}{{Shao et~al\mbox  {.}}}{{}}}
+\bibcite{deepseekr1}{{12}{2025a}{{DeepSeek-AI}}{{}}}
+\bibcite{glm4}{{13}{2024}{{GLM Team}}{{}}}
+\bibcite{qwen25}{{14}{2024}{{Qwen Team}}{{}}}
+\bibcite{deepseekv2}{{15}{2024a}{{DeepSeek-AI}}{{}}}
+\bibcite{deepseekv3}{{16}{2024b}{{DeepSeek-AI}}{{}}}
+\bibcite{qwen3vl}{{17}{2025}{{Bai et~al\mbox  {.}}}{{}}}
+\bibcite{kimi25}{{18}{2026a}{{Kimi Team}}{{}}}
+\bibcite{kimik2}{{19}{2025b}{{Kimi Team}}{{}}}
+\bibcite{kimik3}{{20}{2026b}{{Kimi Team}}{{}}}
+\bibcite{mimoflash}{{21}{2026a}{{Xiaomi LLM-Core Team}}{{}}}
+\bibcite{mimo26}{{22}{2026b}{{Xiaomi LLM-Core Team}}{{}}}
+\bibcite{glm45}{{23}{2025}{{GLM-4.5 Team}}{{}}}
+\bibcite{glm5}{{24}{2026}{{GLM-5-Team}}{{}}}
+\bibcite{qwencoder}{{25}{2026}{{Cao et~al\mbox  {.}}}{{}}}
+\bibcite{deepseekv4}{{26}{2026a}{{DeepSeek-AI}}{{}}}
+\bibcite{deepseekv41}{{27}{2026b}{{DeepSeek-AI}}{{}}}
+\bibcite{intellect3}{{28}{2025b}{{Prime Intellect Team}}{{}}}
+\bibcite{streamrl}{{29}{2025}{{Zhong et~al\mbox  {.}}}{{}}}
+\bibcite{areal}{{30}{2025}{{Fu et~al\mbox  {.}}}{{}}}
+\bibcite{qi2025fp16}{{31}{2025}{{Qi et~al\mbox  {.}}}{{}}}
+\bibcite{shazeer2017moe}{{32}{2017}{{Shazeer et~al\mbox  {.}}}{{}}}
+\bibcite{nemor3}{{33}{2026}{{NVIDIA}}{{}}}
+\bibcite{deepseekv32}{{34}{2025b}{{DeepSeek-AI}}{{}}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.3}End-to-End Strategy Effectiveness}{15}{subsection.6.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.4}Planner Scalability Analysis}{15}{subsection.6.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.5}Effect of R3 Compression on Reward}{15}{subsection.6.5}\protected@file@percent }
+\newlabel{sec:r3-quality}{{6.5}{15}{Effect of R3 Compression on Reward}{subsection.6.5}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {14}{\ignorespaces Mean reward with raw and compressed R3 during training (left) and on 228 held-out problems (right).}}{15}{figure.caption.28}\protected@file@percent }
+\newlabel{fig:r3-rewards}{{14}{15}{Mean reward with raw and compressed R3 during training (left) and on 228 held-out problems (right)}{figure.caption.28}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {7}Discussion}{15}{section.7}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {8}Related Work}{15}{section.8}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {9}Conclusion}{15}{section.9}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{Acknowledgments}{15}{section*.30}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{References}{15}{section*.32}\protected@file@percent }
+\bibcite{qwen35a3b}{{35}{2026a}{{Qwen Team}}{{}}}
+\bibcite{miahi2026pulse}{{36}{2026}{{Miahi and Belilovsky}}{{}}}
+\bibcite{auroracode}{{37}{2026}{{AuroraRL Project}}{{}}}
+\bibcite{intellect2}{{38}{2025a}{{Prime Intellect Team}}{{}}}
+\bibcite{nvidiaspectrum}{{39}{0000}{{NVIDIA}}{{}}}
+\bibcite{qwen2026qwen35}{{40}{2026b}{{Qwen Team}}{{}}}
+\bibcite{qwen2025qwen3}{{41}{2025}{{Qwen Team}}{{}}}
+\bibcite{hendrycks2021math}{{42}{2021}{{Hendrycks et~al\mbox  {.}}}{{}}}
+\bibcite{collet2021zstandard}{{43}{2021}{{Collet and Kucherawy}}{{}}}
+\newlabel{tocindent-1}{0pt}
+\newlabel{tocindent0}{0pt}
+\newlabel{tocindent1}{4.185pt}
+\newlabel{tocindent2}{10.34999pt}
+\newlabel{tocindent3}{16.51498pt}
+\newlabel{tocindent4}{0pt}
+\newlabel{tocindent5}{0pt}
+\newlabel{TotPages}{{16}{16}{}{page.16}{}}
+\gdef \@abspage@last{16}

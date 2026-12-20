@@ -1,0 +1,27 @@
+% !TeX root = ../../main.tex
+\section{System Design}
+\label{sec:design}
+
+Figure~\ref{fig:overview} illustrates the data path for one update. AffRL orchestrates geo-distributed RL post-training through three tightly coupled affinity layers that align data layout, role placement, and network transport with the underlying hardware and workload:
+\begin{itemize}
+  \item \textbf{AffFlow (Section~\ref{sec:affflow})} aligns rollout and R3 payload structure with the consuming trainer ranks via canonical expert-ID sorting, layer-major framing, Zstandard compression, context-parallel (CP)-native chunking, rank-direct reads, and cross-request decode overlap.
+  \item \textbf{AffPlace (Section~\ref{sec:affplace})} aligns rollout/trainer roles, parallelism widths, request quotas, and broadcast roots with heterogeneous compute, memory, and directional link capacities to minimize end-to-end step time.
+  \item \textbf{AffTopo (Section~\ref{sec:afftopo})} aligns staging and collective transfers with irregular multi-tier networks through memory-constrained distributed placement, a zero-stretch directed topology graph with FIFO Dijkstra routing, and joint OR-Tools CP-SAT broadcast scheduling.
+\end{itemize}
+
+Each \emph{site} denotes a routing and capacity domain (even co-located jobs can traverse distinct paths). At runtime, a centralized controller embedded in a custom non-HA C++ Mooncake Master coordinates registered memory pools and virtual link reservations over an authenticated control port, while bulk payload transfers move directly peer-to-peer between Transfer Engine pools. The deployment planner sits above the Master and supplies the chosen sites, parallelism layouts, quotas, and broadcast origin.
+
+% =========================================================================
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=0.90\textwidth]{prime-rl-methods/prime-rl-r3-png/prime-rl-overview.png}
+  \caption{One policy update in AffRL. Rollout workers encode routing decisions, trainer ranks fetch their assigned frames, and the trainer broadcasts the updated policy.}
+  \Description{The Mooncake Master tracks pool capacity and link queues. Payloads travel directly between peers. The reader prefetches frames before the optimizer step, and rollout sites receive the next policy version.}
+  \label{fig:overview}
+\end{figure*}
+
+\input{tex/04-system-design/affflow}
+
+\input{tex/04-system-design/affplace}
+
+\input{tex/04-system-design/afftopo}

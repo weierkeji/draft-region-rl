@@ -1,0 +1,21 @@
+% !TeX root = ../../main.tex
+\subsection{Parallelism and Data Assignment}
+\label{sec:parallelism-assignment}
+
+Large-scale RL training typically combines several forms of parallelism to meet a model's compute and GPU memory requirements.
+Data parallelism (DP) splits the training batch across model replicas and synchronizes gradients to keep their parameters consistent.
+As agentic tasks span more turns, activations from longer sequences put additional pressure on GPU memory during training.
+Context parallelism (CP) splits each training sample across GPUs along the sequence dimension. The GPUs exchange keys and values (KV) during attention.
+For MoE models, training frameworks also use expert parallelism (EP) to place different experts from the same layer on different GPUs. All-to-all communication dispatches tokens to the experts and aggregates their outputs~\cite{nvidiamegatronparallel}.
+These frequent collectives make training performance sensitive to network bandwidth and latency, so training nodes are typically colocated in a cluster with high-speed interconnects~\cite{sheng2025hybridflow,ruan2027aurorarl}.
+
+Rollout workers typically use tensor parallelism (TP) to partition model weights and operator computations across GPUs.
+Autoregressive decoding requires multiple collectives per generated token, so the GPUs within an inference replica are typically connected by high-speed links such as NVLink.
+To further increase rollout throughput, RL frameworks commonly deploy multiple inference replicas to serve different generation requests in parallel~\cite{sheng2025hybridflow,he2026hetrl}.
+The replicas generate independently, without synchronizing gradients or exchanging intermediate activations. This makes it feasible to scale rollout by deploying replicas across regions.
+
+For a fixed GPU count, a higher TP degree reduces both the memory needed for model weights per GPU and the number of deployable inference replicas.
+For example, an eight-GPU server can host four TP2 replicas or two TP4 replicas.
+Each replica's hardware configuration and TP degree affect its generation throughput and capacity for concurrent requests. These differences in turn influence how generation requests are assigned across replicas.
+In a cross-region deployment, each rollout node must receive a copy of the policy weight update. The volume of trajectory data it returns grows with the number of requests assigned to it and the lengths of their trajectories.
+Inference replica placement and request assignment therefore jointly determine rollout time and cross-region communication overhead in each iteration.

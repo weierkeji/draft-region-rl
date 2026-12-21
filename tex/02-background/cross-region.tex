@@ -1,3 +1,34 @@
 % !TeX root = ../../main.tex
 \subsection{Cross-Region Communication and Network Configuration}
-\label{sec:cross-region}
+\label{sec:cross-region-network}
+
+\textbf{Bandwidth Heterogeneity.}
+Cross-region RL clusters typically consist of multiple subclusters with different network configurations.
+The bandwidth available between nodes depends on physical link capacity, host network specifications, and cloud providers' bandwidth allocation policies.
+Even nodes in the same region may face different bandwidth limits when communicating with the same remote node~\cite{awsec2bandwidth}.
+To quantify bandwidth differences among cross-region paths, we analyzed Skyplane's public network measurements~\cite{jain2023skyplane,skyplanethroughputdata} covering 63 regions across AWS, Azure, and Google Cloud.
+For each destination region, we computed the throughput ratio for every pair of distinct source regions sending to it.
+Figure~\ref{fig:cross-region-throughput} summarizes the results by deployment scenario.
+Of the 119,133 path pairs we compared, 24.09\% differed in throughput by a factor of at least two.
+This fraction reached 26.85\% in multi-cloud deployments, about $7.6\times$ that in single-cloud deployments.
+In cross-region RL, even equally loaded rollout nodes may take substantially different times to return the same volume of trajectory data.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/cross-region-throughput-heterogeneity.png}
+  \caption{Cross-region throughput heterogeneity across cloud providers. Each cell represents the fraction of eligible destination regions for which the throughput ratio between two source regions is at least $2\times$.}
+  \Description{Four heatmaps compare pairs of source regions for AWS, Azure, Google Cloud, and all destinations. The percentages of comparisons reaching a twofold difference are 23.97, 33.34, 19.04, and 24.09, respectively. Darker cells indicate larger fractions.}
+  \label{fig:cross-region-throughput}
+\end{figure}
+
+\textbf{Bandwidth Variability.}
+The relative performance of cross-region paths tends to remain stable over a given time interval.
+Skyplane~\cite{jain2023skyplane} measured network throughput between cloud regions over an 18-hour period and found that the throughput rankings of the regions remained largely stable. This finding supports the use of historical measurements to plan transfer paths.
+However, traffic contention on shared links and dynamic rate limiting can still cause available bandwidth to fluctuate.
+In its production WAN, ByteDance found that rate limits based on link utilization thresholds were repeatedly triggered and lifted, causing periodic oscillations in network throughput~\cite{chen2026netp4ct}.
+In a cross-cloud RL deployment, AuroraRL~\cite{ruan2027aurorarl} also observed that the available bandwidth between training nodes in the United States and rollout nodes in Canada fluctuated between 0.5 and 1~Gbps.
+
+Bandwidth fluctuations on different paths are also correlated when the paths share network resources.
+For example, when the shared egress from Region~C to Region~A becomes congested, the available bandwidth on $R_3\rightarrow T$ and $R_3\rightarrow R_1$ may drop simultaneously, while the relay path through $R_2$ may still sustain a high transfer rate.
+When the aggregate ingress bandwidth of training node $T$ is the bottleneck, adding relay paths cannot further increase the total receive rate.
+Cross-region path selection must therefore account for the bandwidth available between nodes, shared network resources, and how both change over time.

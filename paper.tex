@@ -71,7 +71,94 @@ AuroraRL assumes that returning rollout samples generates little traffic and foc
 With rollout routing replay, remote replicas must also return the expert choices for each token at every MoE layer.
 These routing records can add substantial traffic, leaving the trainer waiting for them even after rollout generation and reward computation have finished.
 
-\section{Background and Motivation}
+\section{Background}
+\label{sec:background}
+
+\subsection{RL Training Workflow}
+\label{sec:rl-workflow}
+
+Reinforcement learning (RL) has become a key post-training technique for improving the domain-specific capabilities of large language models (LLMs)~\cite{deepseek2025v32,mimo2026v26}.
+\textbf{During training, the model uses reward signals from interactions with its environment to iteratively optimize its policy, with the goal of maximizing expected cumulative reward.}
+RL can improve a model's ability to reason about complex problems, plan tasks, and use tools, enabling it to complete long-horizon tasks that require multiple rounds of interaction in domains such as software development, scientific research, and computer use.
+
+Each RL iteration can be viewed as a two-stage cycle of rollout and training~\cite{sheng2025hybridflow,mimo2026v26}.
+In the first stage, rollout workers invoke an inference engine to generate one or more responses per prompt. They execute tool calls in a sandbox as needed and feed the results back to the engine to continue generation.
+After rollout, the system scores each response using a rule-based reward function or a trained reward model.
+It then concatenates the initial prompt, the model's outputs at each turn, and feedback from the environment in chronological order to form a complete trajectory that serves as a training sample.
+These samples and their corresponding reward signals form a training batch.
+During training, the system divides the batch into microbatches and performs a forward and backward pass on each. It accumulates gradients until it has processed the entire batch, then uses the accumulated gradients to update the model parameters.
+Two types of data transfer connect these stages.
+
+\noindent\textbf{Checkpoint Transport.}
+After each training iteration, the trainer sends the updated model weights to all rollout workers for the next round of sampling.
+Typically, only a small fraction of parameters change between consecutive RL iterations.
+Delta weight synchronization exploits this sparsity by sending only the changed parameters and their indices. This can reduce traffic to 1.3\% of that required for full weight synchronization~\cite{ruan2027aurorarl}.
+Delta weight synchronization is now widely supported in mainstream RL frameworks such as verl~\cite{verldeltasync}, slime~\cite{slimedeltasync}, and TRL~\cite{dirhoussi2026trldelta}.
+
+\noindent\textbf{Trace Transport.}
+As rollout workers finish generating and scoring responses, they send the token sequences, action masks, and reward signals back to the trainer.
+To stabilize training, production RL systems must also keep expert routing and the action space consistent between rollout and training.
+Rollout Routing Replay (R\textsuperscript{3}) records the IDs of the experts selected for each token at every mixture-of-experts (MoE) layer so that the trainer can replay the routing decisions~\cite{ma2026r3}.
+\emph{Keep Sampling Mask}, introduced in DeepSeek-V3.2~\cite{deepseek2025v32}, preserves the set of candidate tokens at each top-$p$ sampling step so that the trainer can renormalize probabilities over the same set.
+Production RL systems such as MiMo-V2.6~\cite{mimo2026v26} use both mechanisms and return the two types of data together at the end of each trajectory.
+
+\subsection{Parallelism and Data Assignment}
+\label{sec:parallelism-assignment}
+
+Large-scale RL training typically combines several forms of parallelism to meet a model's compute and GPU memory requirements.
+Data parallelism (DP) splits the training batch across model replicas and synchronizes gradients to keep their parameters consistent.
+As agentic tasks span more turns, activations from longer sequences put additional pressure on GPU memory during training.
+Context parallelism (CP) splits each training sample across GPUs along the sequence dimension. The GPUs exchange keys and values (KV) during attention.
+For MoE models, training frameworks also use expert parallelism (EP) to place different experts from the same layer on different GPUs. All-to-all communication dispatches tokens to the experts and aggregates their outputs~\cite{nvidiamegatronparallel}.
+These frequent collectives make training performance sensitive to network bandwidth and latency, so training nodes are typically colocated in a cluster with high-speed interconnects~\cite{sheng2025hybridflow,ruan2027aurorarl}.
+
+Rollout workers typically use tensor parallelism (TP) to partition model weights and operator computations across GPUs.
+Autoregressive decoding requires multiple collectives per generated token, so the GPUs within an inference replica are typically connected by high-speed links such as NVLink.
+To further increase rollout throughput, RL frameworks commonly deploy multiple inference replicas to serve different generation requests in parallel~\cite{sheng2025hybridflow,he2026hetrl}.
+The replicas generate independently, without synchronizing gradients or exchanging intermediate activations. This makes it feasible to scale rollout by deploying replicas across regions.
+
+For a fixed GPU count, a higher TP degree reduces both the memory needed for model weights per GPU and the number of deployable inference replicas.
+For example, an eight-GPU server can host four TP2 replicas or two TP4 replicas.
+Each replica's hardware configuration and TP degree affect its generation throughput and capacity for concurrent requests. These differences in turn influence how generation requests are assigned across replicas.
+In a cross-region deployment, each rollout node must receive a copy of the policy weight update. The volume of trajectory data it returns grows with the number of requests assigned to it and the lengths of their trajectories.
+Inference replica placement and request assignment therefore jointly determine rollout time and cross-region communication overhead in each iteration.
+
+\subsection{Cross-Region Communication and Network Configuration}
+\label{sec:cross-region-network}
+
+\textbf{Bandwidth Heterogeneity.}
+Cross-region RL clusters typically consist of multiple subclusters with different network configurations.
+The bandwidth available between nodes depends on physical link capacity, host network specifications, and cloud providers' bandwidth allocation policies.
+Even nodes in the same region may face different bandwidth limits when communicating with the same remote node~\cite{awsec2bandwidth}.
+To quantify bandwidth differences among cross-region paths, we analyzed Skyplane's public network measurements~\cite{jain2023skyplane,skyplanethroughputdata} covering 63 regions across AWS, Azure, and Google Cloud.
+For each destination region, we computed the throughput ratio for every pair of distinct source regions sending to it.
+Figure~\ref{fig:cross-region-throughput} summarizes the results by deployment scenario.
+Of the 119,133 path pairs we compared, 24.09\% differed in throughput by a factor of at least two.
+This fraction reached 26.85\% in multi-cloud deployments, about $7.6\times$ that in single-cloud deployments.
+In cross-region RL, even equally loaded rollout nodes may take substantially different times to return the same volume of trajectory data.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/cross-region-throughput-heterogeneity.png}
+  \caption{Cross-region throughput heterogeneity across cloud providers. Each cell represents the fraction of eligible destination regions for which the throughput ratio between two source regions is at least $2\times$.}
+  \Description{Four heatmaps compare pairs of source regions for AWS, Azure, Google Cloud, and all destinations. The percentages of comparisons reaching a twofold difference are 23.97, 33.34, 19.04, and 24.09, respectively. Darker cells indicate larger fractions.}
+  \label{fig:cross-region-throughput}
+\end{figure}
+
+\textbf{Bandwidth Variability.}
+The relative performance of cross-region paths tends to remain stable over a given time interval.
+Skyplane~\cite{jain2023skyplane} measured network throughput between cloud regions over an 18-hour period and found that the throughput rankings of the regions remained largely stable. This finding supports the use of historical measurements to plan transfer paths.
+However, traffic contention on shared links and dynamic rate limiting can still cause available bandwidth to fluctuate.
+In its production WAN, ByteDance found that rate limits based on link utilization thresholds were repeatedly triggered and lifted, causing periodic oscillations in network throughput~\cite{chen2026netp4ct}.
+In a cross-cloud RL deployment, AuroraRL~\cite{ruan2027aurorarl} also observed that the available bandwidth between training nodes in the United States and rollout nodes in Canada fluctuated between 0.5 and 1~Gbps.
+
+Bandwidth fluctuations on different paths are also correlated when the paths share network resources.
+For example, when the shared egress from Region~C to Region~A becomes congested, the available bandwidth on $R_3\rightarrow T$ and $R_3\rightarrow R_1$ may drop simultaneously, while the relay path through $R_2$ may still sustain a high transfer rate.
+When the aggregate ingress bandwidth of training node $T$ is the bottleneck, adding relay paths cannot further increase the total receive rate.
+Cross-region path selection must therefore account for the bandwidth available between nodes, shared network resources, and how both change over time.
+
+\section{Motivation}
+\label{sec:motivation}
 
 \subsection{Distributed RL Training}
 \label{sec:distributed-rl}

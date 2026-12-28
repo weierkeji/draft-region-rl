@@ -48,7 +48,8 @@ Both sites sent 14.74~GiB, yet Slow finished 100~s after Fast.
 \end{figure}
 
 \noindent Consider the three sites in Figure~\ref{fig:write-detour}: Fast (Rollout), \mbox{Slow (Rollout)}, Trainer.
-Fast's links to Slow and the trainer offer 1,550~MiB/s and 1,024~MiB/s, respectively, both with 2~ms latency.
+Fast can write to Slow at up to 1,550~MiB/s or directly to the trainer at up to 1,024~MiB/s.
+Both links have 2~ms latency.
 The link from Slow to the trainer offers only 128~MiB/s at 12~ms.
 
 Distributed stores commonly write near the producer and read from the nearest copy~\cite{alluxiotieredlocality}.

@@ -46,10 +46,10 @@ Although Fast and Slow each returned 14.74~GiB, the trainer waited another 100~s
   \label{fig:write-detour}
 \end{figure}
 
-Even traces produced at Fast can take a detour through Slow.
 In Figure~\ref{fig:write-detour}, Fast chose the nearest available RAM by write time.
-Both sites could hold each 11.10~GiB wave. At equal 2~ms delays, Slow offered more bandwidth (1,550 vs.\ 1,024~MiB/s to the trainer).
-Writing all four waves took 30.79~s, but the trainer spent 355.37~s fetching and verifying them over Slow's 128~MiB/s link.
+Both Slow and the trainer could hold each 11.10~GiB wave.
+At equal 2~ms delays, Slow offered more bandwidth (1,550 vs.\ 1,024~MiB/s), so Fast wrote all four waves there in 30.79~s.
+The trainer then spent 355.37~s fetching and verifying the batch over Slow's 128~MiB/s link, bringing the total to 386.16~s.
 
 \begin{figure}[!htb]
   \continuedfloat
@@ -60,14 +60,14 @@ Writing all four waves took 30.79~s, but the trainer spent 355.37~s fetching and
   \label{fig:queue-depth}
 \end{figure}
 
-Ignoring the trainer's location thus led to a 386.16~s detour.
-Writing directly from Fast to trainer RAM took 14.01~s longer, but local reads saved 353.05~s, more than offsetting the slower write.
+Writing directly to trainer RAM took 14.01~s longer but eliminated the second transfer, so the batch was ready 339.03~s sooner.
+Ignoring the trainer's location can thus turn the fastest write into a detour that delays the entire batch.
 
 In agentic RL, direct writes compete for host RAM with rollout KV caches and offloaded optimizer state, parameter chunks, activations, and gradients~\cite{primeintellect2025primerl}.
-In Figure~\ref{fig:queue-depth}, 133.5~GiB of local RAM held three batches, forcing part of the five-batch queue (221.92~GiB) off site.
-The next batch alone fit locally, yet distributing traces in proportion to capacity placed 102 of its 256 traces at Slow.
-The trainer verified all 154 local traces in 7.20~s.
-Because the batch required all 256 traces, the trainer waited another 134.34~s for the last trace from Slow, bringing the total to 141.54~s.
+In Figure~\ref{fig:queue-depth}, local RAM (133.5~GiB) could hold three of five queued batches (221.92~GiB).
+Although the next batch fit locally, distributing traces in proportion to capacity placed 102 of its 256 traces at Slow.
+The trainer therefore had to wait for Slow after all local reads finished.
+That wait accounted for 94.9\% of the 141.54~s needed to assemble the batch.
 
 \begin{figure}[!htb]
   \continuedfloat

@@ -6,8 +6,8 @@ AffPlace decides which sites host training and rollout, which parallelism widths
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/01A-sites-motivation.png}\par\smallskip
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/01B-sites-design.png}
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/01A-sites-motivation.pdf}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/01B-sites-design.pdf}
   \caption{Rollout allocation across three hosts. The H200/L40S deployment (top) assigns 52, 52, and 24 answers (bottom). The cycle rates below the allocation come from a separate H200 study with a resource-limited third host.}
   \Description{Each host runs four TP2 replicas. Each local and fast replica generates 13 answers, and each slow replica generates six. In the H200 study, adding eight GPUs raises aggregate throughput by 5.14 percent but lowers throughput per GPU.}
   \label{fig:rollout-sites}

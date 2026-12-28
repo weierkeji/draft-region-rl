@@ -12,8 +12,8 @@ Whole-object placement overlooks fragmented nearby capacity. Consider a 96~MiB f
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/05A-storage-motivation.png}\par\smallskip
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/05B-storage-design.png}
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/05A-storage-motivation.pdf}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/05B-storage-design.pdf}
   \caption{Relay capacity and field placement. Only relay C can hold the entire 96~MiB field (top). Two 48~MiB blocks fit on A and B and travel concurrently (bottom), reducing modeled arrival time from 770 to 122~ms.}
   \Description{The two independent paths take 98 and 122 milliseconds. The slower path determines when the trainer has both blocks.}
   \label{fig:relay-placement}
@@ -59,8 +59,8 @@ AffTopo models the heterogeneous cluster as a directed graph $G=(V,E)$ calibrate
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/06A-routing-motivation.png}\par\smallskip
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/06B-routing-design.png}
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/06A-routing-motivation.pdf}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/06B-routing-design.pdf}
   \caption{Block size and queueing change route costs. Relaying through \texttt{local} saves about 1~ms for 8~KiB and 1.94~s for 256~MiB (top). A 100~ms queue at \texttt{local} makes \texttt{fast} the earliest route for the next large block (bottom).}
   \Description{For 256 MiB the local path takes 263.8 milliseconds before queueing and 363.8 milliseconds after queueing. The alternative through fast takes 333.6 milliseconds.}
   \label{fig:fifo-routes}
@@ -88,8 +88,8 @@ During policy synchronization, selecting shortest-path trees per chunk in isolat
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/07A-broadcast-motivation.png}\par\smallskip
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/07B-broadcast-design.png}
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/07A-broadcast-motivation.pdf}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/07B-broadcast-design.pdf}
   \caption{Broadcasting 433.6~MiB to three targets. Direct sends share one transmit port, and a 64~MiB relay cannot buffer two 56~MiB chunks (top). CP-SAT schedules different trees for successive chunks under these limits (bottom).}
   \Description{In the limited-memory simulation the scheduled broadcast takes 451.616 milliseconds, compared with 549.672 for a fixed tree and 4,021.173 for direct fan-out.}
   \label{fig:broadcast-trees}

@@ -11,8 +11,8 @@ As established in Section~\ref{sec:replay-background}, expert order within a tok
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/02A-codec-motivation.png}\par\smallskip
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/02B-codec-design.png}
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/02A-codec-motivation.pdf}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/02B-codec-design.pdf}
   \caption{R3 encoding for batch C. Token-major storage separates successive rows of the same layer by 320 bytes (top). Sorting expert IDs and grouping rows by layer reduces the Zstd payload from 2.027 to 1.599~GB (bottom).}
   \Description{Two permutations of the same three expert IDs become identical adjacent rows after sorting and transposition. Each chunk is compressed independently.}
   \label{fig:r3-codec}
@@ -79,8 +79,8 @@ Consider a 128-token target document preceded by four leading tokens from an ear
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/04A-cp-motivation.png}\par\smallskip
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/04B-cp-design.png}
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/04A-cp-motivation.pdf}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/04B-cp-design.pdf}
   \caption{CP4 reads with four leading tokens. Three frames are shared on both grids. Halving frame width from 32 tokens (top) to 16 (bottom) reduces duplicate rows from 96 to 48.}
   \Description{Cuts at tokens 29, 62, and 95 give seven reads for four frames and eleven for eight frames. Only F1, F3, and F5 have two readers on the finer grid.}
   \label{fig:cp-aligned}
@@ -120,10 +120,10 @@ With two frames per rank on average, small offsets often place cuts in every oth
 
 \begin{figure*}[tbp]
   \centering
-  \includegraphics[width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-png/04C-cp-boundaries.png}\hfill
-  \includegraphics[width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-png/04D-cp-overread.png}\par\smallskip
-  \includegraphics[width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-png/04E-cp-extremes.png}\hfill
-  \includegraphics[width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-png/04F-cp-prefixes.png}
+  \includegraphics[width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/04C-cp-boundaries.pdf}\hfill
+  \includegraphics[width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/04D-cp-overread.pdf}\par\smallskip
+  \includegraphics[width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/04E-cp-extremes.pdf}\hfill
+  \includegraphics[width=0.49\textwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/04F-cp-prefixes.pdf}
   \caption{Frame sharing under packed CP. Moving four tokens from before to after the target shifts the shared frames (top left). At CP32, 31 of 64 frames have two readers (top right). Finer grids reduce duplicate rows (bottom left), and packing offsets determine which rank boundaries align with frame edges (bottom right).}
   \Description{At CP4, four leading tokens give F1, F3, and F5 two readers. Four trailing tokens instead give F2, F4, and F6 two readers. The CP32 example requires 95 reads.}
   \label{fig:cp-shift}
@@ -199,8 +199,8 @@ Figure~\ref{fig:r3-prefetch} compares serial execution with prefetching the next
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/03A-pipeline-motivation.png}\par\smallskip
-  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-png/03B-pipeline-design.png}
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/03A-pipeline-motivation.pdf}\par\smallskip
+  \includegraphics[width=\columnwidth]{prime-rl-methods/prime-rl-r3-figures/pdf/03B-pipeline-design.pdf}
   \caption{Serial reads and decoding (top) versus two requests in flight (bottom). The idealized schedule saves two slots across three requests. In run~C, reads overlap 0.777 of 0.856~s of decode wall time.}
   \Description{The trainer fetches B while decoding A, then fetches C while decoding B. Only 0.079 seconds of decoding fall outside read intervals in run C.}
   \label{fig:r3-prefetch}

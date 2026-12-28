@@ -14,7 +14,7 @@ Each \emph{site} denotes a routing and capacity domain (even co-located jobs can
 % =========================================================================
 \begin{figure*}[tbp]
   \centering
-  \includegraphics[width=0.90\textwidth]{prime-rl-methods/prime-rl-r3-png/prime-rl-overview.png}
+  \includegraphics[width=0.90\textwidth]{prime-rl-methods/prime-rl-r3-figures/overview/prime-rl-overview.pdf}
   \caption{One policy update in AffRL. Rollout workers encode routing decisions, trainer ranks fetch their assigned frames, and the trainer broadcasts the updated policy.}
   \Description{The Mooncake Master tracks pool capacity and link queues. Payloads travel directly between peers. The reader prefetches frames before the optimizer step, and rollout sites receive the next policy version.}
   \label{fig:overview}

@@ -1,4 +1,13 @@
 % !TeX root = ../../main.tex
+% Queue the wide overview before the section heading so they can share a page.
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=0.90\textwidth]{prime-rl-methods/prime-rl-r3-figures/overview/prime-rl-overview.pdf}
+  \caption{One policy update in AffRL. Rollout workers encode routing decisions, trainer ranks fetch their assigned frames, and the trainer broadcasts the updated policy.}
+  \Description{The Mooncake Master tracks pool capacity and link queues. Payloads travel directly between peers. The reader prefetches frames before the optimizer step, and rollout sites receive the next policy version.}
+  \label{fig:overview}
+\end{figure*}
+
 \section{System Design}
 \label{sec:design}
 
@@ -10,15 +19,6 @@ Figure~\ref{fig:overview} illustrates the data path for one update. AffRL orches
 \end{itemize}
 
 Each \emph{site} denotes a routing and capacity domain (even co-located jobs can traverse distinct paths). At runtime, a centralized controller embedded in a custom non-HA C++ Mooncake Master coordinates registered memory pools and virtual link reservations over an authenticated control port, while bulk payload transfers move directly peer-to-peer between Transfer Engine pools. The deployment planner sits above the Master and supplies the chosen sites, parallelism layouts, quotas, and broadcast origin.
-
-% =========================================================================
-\begin{figure*}[tbp]
-  \centering
-  \includegraphics[width=0.90\textwidth]{prime-rl-methods/prime-rl-r3-figures/overview/prime-rl-overview.pdf}
-  \caption{One policy update in AffRL. Rollout workers encode routing decisions, trainer ranks fetch their assigned frames, and the trainer broadcasts the updated policy.}
-  \Description{The Mooncake Master tracks pool capacity and link queues. Payloads travel directly between peers. The reader prefetches frames before the optimizer step, and rollout sites receive the next policy version.}
-  \label{fig:overview}
-\end{figure*}
 
 \input{tex/04-system-design/affflow}
 

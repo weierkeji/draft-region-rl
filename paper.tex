@@ -192,46 +192,197 @@ Traffic also flows back to the trainer. When an MoE policy uses Rollout Routing 
 In practice, the combined effects of compute and network heterogeneity can substantially reduce end-to-end RL training throughput.
 For example, He et al.~\cite{he2026hetrl} reported up to a $4.99\times$ slowdown for verl relative to HetRL during synchronous RL training on a mixed cluster of A100, L40S, and L4 GPUs with emulated cross-region links.
 
-\subsection{Router Replay and Compression Opportunities}
+\subsection{Motivation~1\texorpdfstring{\quad}{ }Cross-Region Scale-Out Can Reduce End-to-End Throughput}
+\label{sec:scale-out-motivation}
+
+We conducted measurements on a heterogeneous physical testbed designed to emulate a typical multi-cloud environment (Section~\ref{sec:eval-setup}).
+The testbed spans three geographically distant data centers (DCs) connected by wide area network (WAN) links with 1--30~Gbps of available bandwidth.
+Figure~\ref{fig:cross-region-topology} shows the bandwidth available between each rollout node and the trainer.
+In DC1, a 200~Gbps RoCE network connects the training and rollout nodes.
+The rollout nodes in DC2 and DC3 have 30~Gbps and 1~Gbps of available bandwidth to the trainer, respectively.
+DC1 and DC2 use \textbf{GPU~A}, a newer-generation GPU with high memory capacity. DC3 uses \textbf{GPU~B}, an older-generation GPU.
+
+\noindent\textbf{Motivating Example.}
+Consider the heterogeneous topology in Figure~\ref{fig:cross-region-topology}.
+If all three rollout nodes host the same number of replicas, splitting the workload evenly across replicas gives each node one third of the rollout requests.
+In synchronous RL, the trainer must receive all rollout data for the current batch before it can update the policy.
+Replicas in DC1 and DC2 may already be idle while DC3 is still returning rollout data to the trainer.
+This idle capacity leaves room to improve how we schedule rollouts across regions.
+
+\noindent\textbf{Inefficiency of Heterogeneous Expansion.}
+To measure how these resource asymmetries affect the scalability of synchronous RL, we ran a series of rollout scale-out experiments with a fixed trainer configuration.
+We started with 16 rollout GPUs of type~A across DC1 and DC2 and then added eight of type~B in DC3.
+Figure~\ref{fig:tp-scale-out} shows normalized end-to-end throughput at three degrees of tensor parallelism (TP2, TP4, and TP8).
+For each TP degree, we normalize throughput with GPU~A alone (\emph{Baseline}) to 1.
+\emph{Naive scale-out} and \emph{Optimized scale-out} show the results of adding the eight GPUs in DC3 with a naive scheduler and with AffRL, respectively.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/fig1_tp_throughput.png}
+  \caption{End-to-end RL throughput after adding eight rollout GPUs in DC3. Each group is normalized to the throughput of the 16 rollout GPUs in DC1 and DC2 at the same TP degree.}
+  \Description{For TP2, TP4, and TP8, naive scale-out achieves 0.63, 0.65, and 0.77 times baseline throughput. Optimized scale-out achieves 1.20, 1.21, and 1.27 times baseline throughput.}
+  \label{fig:tp-scale-out}
+\end{figure}
+
+Our results show that under naive scheduling, adding heterogeneous resources without accounting for these asymmetries often yields diminishing returns and can even cause \emph{negative scaling}.
+At TP2, adding the GPU~B node increases the rollout GPU count by 50\%, yet throughput falls to {\boldmath$0.63\times$} the baseline (Figure~\ref{fig:tp-scale-out}).
+The slowdown stems primarily from the extra synchronization overhead of cross-region communication.
+Because the GPU~B node has limited bandwidth to the trainer, the extra time to synchronize the policy and return rollout data outweighs the time saved by the additional GPUs.
+Increasing the degree of tensor parallelism does not eliminate negative scaling.
+At TP4 and TP8, throughput reaches only {\boldmath$0.65\times$} and {\boldmath$0.77\times$} the respective baselines.
+Even when adjusting rollout parallelism improves computational efficiency, a large mismatch between compute capacity and network bandwidth makes it difficult for existing schedulers to fully utilize the added GPUs, reducing overall throughput.
+
+To overcome these limitations, AffRL jointly optimizes topology-aware transport, R\textsuperscript{3} data compression, and rollout request assignment.
+At TP2, TP4, and TP8, AffRL achieves {\boldmath$1.20\times$}, {\boldmath$1.21\times$}, and {\boldmath$1.27\times$} the corresponding baseline throughput, respectively.
+This comparison shows that conventional schedulers limit the scalability of cross-region RL largely because they fail to account for compute and network heterogeneity jointly.
+
+\subsection{Motivation~2\texorpdfstring{\quad}{ }Topology-Aware Transport}
+\label{sec:transport-motivation}
+
+\noindent\textbf{Non-Standardized Network Topologies and Network Dynamics.}
+As discussed in Section~\ref{sec:cross-region-network}, available bandwidth in cross-region networks varies substantially across paths and over time.
+In an irregular topology, the direct path between a rollout node and the trainer may not be the fastest.
+Fluctuations in available bandwidth and latency can change which path is fastest even for the same pair of nodes, limiting the effectiveness of static communication strategies.
+
+Consider the rollout node in DC3 sending experience back to the trainer in DC1. The paths via the rollout nodes in DC1 and DC2 can each achieve a bottleneck bandwidth of 10~Gbps, ten times that of the direct path.
+A natural way to relieve the bottleneck on the direct link is to exploit this bandwidth asymmetry by using other rollout nodes as relays.
+
+\noindent\textbf{Memory Constraints on Relay Selection.}
+A transfer cannot always use all the bandwidth that the physical network offers.
+The available memory at each relay also constrains path selection.
+A relay must buffer the trace data it receives from a rollout node in its host memory pool until the trainer has consumed the data.
+In Figure~\ref{fig:relay-placement}(a), the relays in DC1 and DC2 have 6~MiB and 7~MiB of free memory, respectively.
+Together they have enough space for the 10~MiB trace field generated in DC3, but neither can hold the field on its own.
+With whole-field placement, DC3 therefore cannot use either 10~Gbps relay link and must send the field over the 1~Gbps direct link.
+
+AffFlow already divides each trace field into independently encoded chunks.
+We use these chunks as the unit of placement and path selection to take advantage of the free memory distributed across relays.
+In our measurements, chunk sizes ranged from 1 to 2~MiB.
+In Figure~\ref{fig:relay-placement}(b), the first six 1~MiB chunks fill the memory pool at the DC1 relay.
+The system then routes the remaining four through DC2, leaving 3~MiB free there.
+Staging chunks of the same field at different relays lets DC3 use both 10~Gbps links that would otherwise sit idle.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/AffRL-Quicksand-Placement.png}
+  \captionsetup{labelfont=md,textfont=md}
+  \caption{Effect of relay memory capacity on path selection. (a) Whole-field placement. (b) Per-chunk placement using AffFlow's independently encoded chunks. The chunk count and memory occupancy are illustrative. The 1~MiB chunk size comes from our measurements.}
+  \Description{Neither relay can hold a complete 10 MiB trace field, so whole-field placement forces DC3 to use the 1 Gbps direct link to the trainer. With per-chunk placement, six 1 MiB chunks go through DC1 and four through DC2. Both first hops run at 10 Gbps. The links from the DC1 and DC2 relays to the trainer run at 200 and 30 Gbps, respectively.}
+  \label{fig:relay-placement}
+\end{figure}
+
+\noindent\textbf{Limitations of Independent Chunk Scheduling.}
+Per-chunk placement gives the scheduler more routing options, but choosing the fastest path for each chunk independently need not minimize the time to complete the entire transfer.
+Consider the expert routing records that rollout nodes return for router replay.
+In the scenario shown in Figure~\ref{fig:relay-placement}(b), the rollout node in DC2 must stage and forward some of DC3's R\textsuperscript{3} chunks while sending its own R\textsuperscript{3} chunks to the trainer.
+Both streams share the same egress port.
+Forwarding DC3's chunks first can delay delivery of locally generated chunks.
+Sending local chunks first can keep DC3's chunks in the relay's memory pool for longer, limiting how many subsequent chunks DC2 can accept.
+This contention makes each chunk's transfer time depend on how the others are scheduled.
+In synchronous RL, the R\textsuperscript{3} transfer for a batch finishes only when the last chunk reaches the trainer.
+Speeding up one chunk may therefore leave the overall completion time unchanged.
+To minimize the time to transfer the entire batch, the system must jointly optimize the paths and send times of all chunks subject to constraints on link bandwidth, port capacity, and relay memory.
+
+\subsection{Motivation~3\texorpdfstring{\quad}{ }Structural Redundancy in Routing Traces}
 \label{sec:replay-background}
 
-At each MoE layer, the router scores the available experts and selects the top $k$ for each token. Even with identical policy weights, small numerical differences between the rollout and training engines can change which expert takes the last of those $k$ slots. The two engines can then assign different probabilities to the sampled action. R3 records the expert IDs during rollout and reuses those selections during the training forward pass. The trainer recomputes the gating weights from its own router scores, so gradients still flow through the router~\cite{ma2026r3}.
+As discussed in Section~\ref{sec:rl-workflow}, Rollout Routing Replay (R\textsuperscript{3})~\cite{ma2026r3} requires rollout workers to send the trainer each token's selected expert IDs for every MoE layer.
+For Qwen3.5-397B-A17B~\cite{qwen2026qwen35}, the routing traces alone occupy 75~GiB for a batch of 512 trajectories, each 128K tokens long.
+To assess trace compressibility, we first examine how expert order affects the similarity of routing records.
 
-For $T$ token positions, $L$ routed layers, and $b$ bytes per expert ID, a rollout worker returns $T L k b$ bytes of uncompressed routing data. Qwen3.5-397B-A17B, for example, selects 10 of 512 routed experts at each of 60 layers~\cite{qwen2026qwen35}. At two bytes per ID, a single 131,072-token trajectory generates 150~MiB of routing data. For 512 such trajectories, the 75~GiB payload occupies a 1.3~Gbps link for about 496~s at line rate. Some of this transfer can overlap rollout generation across turns.
+\noindent\textbf{Insight~1.}
+\emph{Routing replay is invariant to the order of the selected experts. Adjacent tokens have longer runs of matching IDs when experts are ordered by ID than when ranked by routing score.}
 
-To identify what can be compressed, we examine a NexRL rollout-only trace from Qwen3-30B-A3B, which selects eight of 128 experts at each of 48 layers~\cite{qwen2025qwen3}. Four rollouts for each of 32 level-5 MATH problems~\cite{hendrycks2021math} yield 128 requests and 1,178,768 token positions, including prompts and generated responses.
+Even when two tokens select exactly the same experts, differences in the experts' relative scores can produce different byte sequences.
+The trainer looks up each expert's routing score by ID, so the order of the IDs does not affect replay.
+In Figure~\ref{fig:r3-expert-order}(a), the adjacent tokens ``wash'' and ``often'' share seven experts. In score order, no pair of consecutive IDs occurs in both records. After sorting by ID, the two records begin with the same five IDs (Figure~\ref{fig:r3-expert-order}(b)).
 
-\textbf{Expert order is immaterial to replay.}
-For a token with hidden state $h$ and selected expert set $S$, the MoE layer computes $\sum_{e\in S} g_e(h) E_e(h)$, where $g_e$ is the gate for expert $E_e$. When the trainer gathers scores by expert ID, permuting the recorded IDs preserves every expert--weight pair and hence the mathematical output and its gradients. All permutations of a given set can therefore share one encoding.
+To test this observation, we measure the length of the longest common substring of the expert ID sequences for each pair of adjacent tokens.
+Figure~\ref{fig:r3-expert-order}(c) compares the distributions under the two orderings.
+Sorting by ID raises the fraction of pairs with at least two consecutive matching IDs from 11.6\% to 34.1\%.
 
-\textbf{Adjacent tokens reuse experts.}
-Within a layer, consecutive tokens in the trace share about 3.5 of their eight experts on average. Figure~\ref{fig:replay-overlap} shows one such pair in context. Placing shared IDs in a consistent order can turn this overlap into repeated byte sequences.
-
-\begin{figure}[htbp]
+\begin{figure}[!htbp]
   \centering
-  \includegraphics[width=\columnwidth]{figures/router-replay-token-overlap.png}
-  \caption{Expert selections for 16 consecutive tokens in layer 24. The highlighted cells mark experts 50, 104, and 116, which both \emph{need} and \emph{to} select.}
-  \Description{Each column shows the eight expert IDs selected for one token. Horizontal runs of colored cells show an expert persisting across token positions.}
-  \label{fig:replay-overlap}
+  \begin{minipage}[b]{0.326\columnwidth}
+    \centering\small
+    \includegraphics[width=\linewidth]{figures/r3_397b_original_tokens.png}\par
+    (a) Score order
+  \end{minipage}\hfill
+  \begin{minipage}[b]{0.326\columnwidth}
+    \centering\small
+    \includegraphics[width=\linewidth]{figures/r3_397b_sorted_tokens.png}\par
+    (b) ID order
+  \end{minipage}\hfill
+  \begin{minipage}[b]{0.329\columnwidth}
+    \centering\small
+    \includegraphics[width=\linewidth]{figures/r3_397b_cdf.png}\par
+    (c) Match length CDF
+  \end{minipage}
+  \caption{Matching runs of expert IDs for adjacent tokens. In (b), the records for \emph{wash} and \emph{often} both start with 50, 80, 82, 85, and 93.}
+  \Description{Panels (a) and (b) list ten expert IDs per token in score order and ID order, respectively. In (c), the cumulative fraction of adjacent pairs with a longest common substring of at most one ID falls from 0.884 to 0.659 after sorting.}
+  \label{fig:r3-expert-order}
 \end{figure}
 
-\textbf{Expert frequencies vary by layer.}
-In layer 24, expert 48 appears at 54.7\% of token positions, far above the $8/128=6.25\%$ expected under uniform selection (Figure~\ref{fig:replay-frequency}). Layer 47 has a different distribution. Its most frequent ID is 92, and its ten most frequent IDs have no overlap with those of layer 24 (Figure~\ref{fig:replay-layers}). Grouping records by layer therefore keeps both recurring IDs and neighboring tokens together in the byte stream.
+We next examine routing records across tokens and layers.
 
-\begin{figure}[htbp]
+\noindent\textbf{Insight~2.}
+\emph{Within the same MoE layer, nearby tokens are more likely to share experts than tokens farther apart.}
+
+Tokens may share experts simply because the router selects some experts frequently.
+To isolate token locality, we randomly shuffle the token order in each trajectory's routing trace, preserving each expert's selection frequency in each layer.
+We compare expert overlap at different token distances before and after shuffling.
+
+In the original sequence, expert overlap for adjacent tokens is about 27\%, or $3.3\times$ the overlap after shuffling (Figure~\ref{fig:r3-locality-compression}(a)).
+The gap narrows as the distance between tokens increases.
+\textbf{This locality motivates a layer-major layout so that records for adjacent tokens in the same layer remain adjacent in the byte stream.}
+
+To quantify the compression gains, we apply Zstandard~\cite{collet2021zstandard} with identical settings to four layouts of the same routing traces.
+Figure~\ref{fig:r3-locality-compression}(b) shows the average number of bits per expert ID for the original layout, ID sorting alone, layer-major ordering alone, and both together.
+Even with the IDs sorted, grouping records by layer further reduces the average encoding length.
+Together, the two transformations lower the average from 9.88 to 6.34 bits per expert ID, reducing the compressed size by \textbf{35.82\%} relative to direct compression of the original traces.
+
+\begin{figure}[!htbp]
   \centering
-  \includegraphics[width=\columnwidth]{figures/router-replay-expert-frequency.png}
-  \caption{Fraction of token positions selecting each expert in layer 24, ranked from most to least frequent. The dashed line marks uniform selection.}
-  \Description{The selection rate falls from 54.70 percent for expert 48 and 48.74 percent for expert 13 to nearly zero for the least frequently selected experts.}
-  \label{fig:replay-frequency}
+  \begin{minipage}[b]{0.49\columnwidth}
+    \centering\small
+    \includegraphics[width=\linewidth]{figures/AffRL_397B_Figure3a.png}\par
+    (a) Expert overlap
+  \end{minipage}\hfill
+  \begin{minipage}[b]{0.49\columnwidth}
+    \centering\small
+    \includegraphics[width=\linewidth]{figures/AffRL_397B_Figure4.png}\par
+    (b) Compressed size
+  \end{minipage}
+  \caption{Expert overlap by token distance (a) and average compressed size per expert ID under four layouts (b).}
+  \Description{In (a), expert overlap falls from about 27 percent for adjacent tokens to 10 percent at a distance of 1,024 tokens. After shuffling, it stays near 8 percent. In (b), the original layout, ID sorting alone, layer-major ordering alone, and both together use 9.88, 7.97, 8.54, and 6.34 bits per expert ID, respectively.}
+  \label{fig:r3-locality-compression}
 \end{figure}
 
-\begin{figure}[htbp]
+\begin{samepage}
+\noindent\textbf{Read Amplification under Context Parallelism.}
+These optimizations reduce the number of bytes needed to store and transmit each routing trace.
+Under context parallelism (CP), however, ranks that need disjoint sets of routing records can still read much of the same data.
+This read amplification stems from a mismatch between the units of storage and access.
+Rollout workers generate and compress one routing trace per trajectory.
+The trainer typically concatenates several variable-length trajectories into a microbatch and assigns each CP rank a token range in the resulting sequence.
+A compression frame is the smallest unit that can be decoded independently.
+When a frame spans the token ranges of multiple ranks, each of those ranks must read and decompress the entire frame.\par
+\end{samepage}
+
+To measure how read amplification affects data loading, we ran a replay experiment with 32 CP ranks (CP32) on four hosts.
+We packed 512 synthetic documents into microbatches of four documents each.
+Figure~\ref{fig:cp32-read-amplification}(a) shows that one and 64 frames per document yielded nearly identical compressed sizes (16.70 and 16.71~GiB, respectively).
+Yet the ranks collectively read 150.00~GiB with one frame per document, nearly eight times the 18.80~GiB they read with 64 (Figure~\ref{fig:cp32-read-amplification}(b)).
+Even though the smaller frames did not always align with the ranks' token ranges, only those that crossed a rank boundary required multiple reads.
+Read time fell by 67.5\%, from 77.44 to 25.18~s (Figure~\ref{fig:cp32-read-amplification}(c)).
+\textbf{This observation led us to split each routing trace into independently decodable chunks so that each CP rank can fetch just the chunks that overlap its assigned token range.}
+
+\begin{figure}[!htbp]
   \centering
-  \includegraphics[width=\columnwidth]{figures/router-replay-layer-preferences.png}
-  \caption{Ten most frequently selected expert IDs in layers 24 and 47. Each bar gives the percentage of token positions selecting that ID in the corresponding layer.}
-  \Description{The most frequent IDs are 48, 13, and 83 in layer 24 and 92, 9, and 37 in layer 47. The tallest bars reach 54.7 and 39.3 percent, respectively.}
-  \label{fig:replay-layers}
+  \includegraphics[width=\columnwidth]{figures/AffRL_CP32_Read_Amplification.png}
+  \caption[Effect of compression frame granularity on data loading at CP32.]{Effect of compression frame granularity on data loading at CP32. \textnormal{Blue and red bars represent one and 64 frames per document, respectively. (a) Total compressed size. (b) Total bytes read across all CP ranks. The labels inside the bars give the ratio of bytes read to compressed size. (c) Read time. The percentage shows the reduction relative to one frame per document.}}
+  \Description{With one and 64 frames per document, the compressed sizes are 16.70 and 16.71 GiB. The ranks read 150.00 and 18.80 GiB in total, or 8.98 and 1.13 times the compressed size, respectively. Read time drops from 77.44 to 25.18 seconds, a reduction of 67.5 percent.}
+  \label{fig:cp32-read-amplification}
 \end{figure}
 
 \section{System Design}
@@ -353,7 +504,7 @@ The rollout worker first chooses an unsigned integer width that covers every exp
 
 The worker then transposes the trace from $[T,L,k]$ to $[L,T,k]$ and applies Zstandard~\cite{collet2021zstandard} at level~9. With 48 layers and eight one-byte IDs per row, records for successive tokens in the same layer start 384 bytes apart before the transpose and eight bytes apart afterward. The compressor can now match byte strings across adjacent tokens and exploit the expert frequencies of one layer at a time. The trainer decompresses the trace, restores token-major layout, and gathers the router scores for each decoded expert set to compute its gating weights.
 
-Table~\ref{tab:replay-sizes} compares the encodings on the 128 rollouts from Section~\ref{sec:replay-background}. Sorting within a token yields a larger reduction than transposing the trace alone. Together they reduce the compressed payload from 327.45 to 182.35~MiB, or 44.31\% relative to applying Zstandard directly to the 8-bit trace. Compared with NexRL's original 16-bit trace, the complete encoding saves 78.88\% of the bytes sent.
+We evaluate the two transformations from Section~\ref{sec:replay-background} on a separate Qwen3-30B-A3B trace~\cite{qwen2025qwen3}. Using NexRL, we generated four rollouts for each of 32 level-5 MATH problems~\cite{hendrycks2021math}. Table~\ref{tab:replay-sizes} compares the encodings for these 128 rollouts, which contain 1,178,768 prompt and response tokens in total. Sorting within a token yields a larger reduction than transposing the trace alone. Together they reduce the compressed payload from 327.45 to 182.35~MiB, or 44.31\% relative to applying Zstandard directly to the 8-bit trace. Compared with NexRL's original 16-bit trace, the complete encoding saves 78.88\% of the bytes sent.
 
 \begin{table}[htbp]
   \caption{Router replay payload for 128 Qwen3-30B-A3B rollouts. ID order denotes sorting within each top-eight set.}
@@ -376,63 +527,211 @@ Table~\ref{tab:replay-sizes} compares the encodings on the 128 rollouts from Sec
 \section{Implementation}
 
 \section{Evaluation}
+\label{sec:evaluation}
+
+We first evaluate whether the planner can identify the fastest rollout layout as the cost of checkpoint and trace transport changes (Section~\ref{sec:model-accuracy}). We then measure the end-to-end benefit of adding remote GPUs (Section~\ref{sec:eval-e2e}) and analyze the size of the planning problem (Section~\ref{sec:eval-planner-size}). Finally, we examine R3 transport, compression, and replay (Sections~\ref{sec:eval-routing}--\ref{sec:eval-reads}) and assess training quality (Section~\ref{sec:r3-quality}).
 
 \subsection{Experimental Setup}
-Eight H200 GPUs train Qwen3.6-35B-A3B. For rollout, two eight-H200 hosts receive weights over RDMA (1,274.33~Gbps) and TCP (31.09~Gbps). A third eight-H200 host receives weights at 4.19~Gbps and exposes 66 of 132 streaming multiprocessors and about 80~GiB per GPU. A full update sends 70.33~GB to each active host.
+\label{sec:eval-setup}
 
-Each of nine layouts runs once from the same checkpoint on the same 48 arXiv-Math prompts, in order. Each of three synchronous steps samples eight responses for each of 16 prompts. From 10,420 historical responses capped at 81,920 output tokens, the planner estimates $p\approx223$ and $a\approx51{,}161$ tokens. We divide the actual output tokens from steps 2 and 3 by the elapsed time between the starts of weight synchronization after steps 1 and 3.
+\noindent\textbf{Testbed.}
+We dedicate eight NVIDIA H200 GPUs to training and use up to 24 H200 GPUs for rollouts across three sites. \emph{Local} and \emph{Fast} each have eight GPUs and connect to the trainer over RDMA and TCP, respectively. At \emph{Slow}, we limit each of eight GPUs to 66 streaming multiprocessors and 80~GiB of memory. The direct link between Slow and the trainer delivers approximately 1~Gbps.
+
+\noindent\textbf{Workload and layouts.}
+We train Qwen3.6-35B-A3B~\cite{qwen2026qwen36} on ArXivMath. Each step samples eight responses for each of 16 problems, giving a batch of 128 responses. We evaluate nine rollout layouts with TP degrees of 2, 4, and 8 (C1--C9 in Figure~\ref{fig:nine-milp}). We write $n\times\mathrm{TP}k$ for $n$ replicas with $k$ GPUs each. Every layout uses all 16 GPUs at Local and Fast. C5 adds four GPUs at Slow, and C2, C4, C6, and C9 add all eight. C8 places two TP4 replicas at Local and one TP8 replica at Fast.
+
+\noindent\textbf{Transport policies.}
+The \emph{unoptimized} baseline sends a full checkpoint directly to each active site at every step and returns uncompressed traces directly to the trainer. The \emph{optimized} policy selects paths based on the network topology, sends checkpoint deltas after the initial load, and compresses R3 records and top-$p$ support sets in independent Zstandard (Zstd) frames. Both policies preserve expert order. We evaluate sorting separately in Section~\ref{sec:eval-compression}.
+
+\noindent\textbf{Metric.}
+We run each layout once per policy for three synchronous steps on the same 48 problems. Physical hosts and response lengths may vary. End-to-end throughput is the total number of output tokens in steps 2 and 3 divided by the time from the start of checkpoint transport after step~1 to its start after step~3. This includes checkpoint transport, generation, trace retrieval, and training.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig2_nine_milp.png}
+  \caption{Throughput and layout selection on ArXivMath. Each line connects two measurements of the same layout. Rings mark the highest throughput under each policy. The right panels compare retrospective MILP ranks with measured ranks.}
+  \Description{C1 uses eight TP2 replicas and leads with direct transfers at 6,478 output tokens per second. C2 uses twelve TP2 replicas and leads with optimized transfers at 7,795. The model ranks the winner first in both cases.}
+  \label{fig:nine-milp}
+\end{figure*}
 
 \subsection{Accuracy of Performance Modeling}
 \label{sec:model-accuracy}
-Under full weight synchronization, the planner places four TP2 replicas on each unrestricted host and assigns 16 responses to each replica. This layout ranks first in measured throughput (Table~\ref{tab:full-sync-accuracy}). Ranking by $G+R+S$ orders 30 of 36 layout pairs correctly (83.3\%). One layout, $4\times\mathrm{TP4}$, rises from fifth in the model to second in the measurements.
 
-For absolute throughput, we fit the common training cost in Eq.~\eqref{eq:sync-throughput}, $\tau\approx1.362\times10^{-4}$~s/token, to training times from these same nine runs. The model overestimates throughput for every layout, with a mean absolute percentage error of 11.5\%.
+We match the nine deployments to their entries in the planner's 999 layouts. We rank these nine by $G+R+\alpha S$ (Section~\ref{sec:sync-model}), where $\alpha$ is the fraction of the checkpoint sent per update. We use the precomputed generation, trace return, and checkpoint costs, with $\alpha=1$ for full checkpoints and $\alpha=0.02$ for deltas. Reducing $\alpha$ lowers the cost of activating Slow while leaving the predicted generation savings unchanged. The bandwidth profile used for planning differs from the testbed, and C2's measured delta fraction averages 3.28\%. This retrospective test evaluates layout selection and ranking. It does not establish absolute throughput accuracy on a new testbed.
 
-\begin{table}[htbp]
-  \caption{End-to-end throughput with full weight updates. Predictions are rounded to the nearest 10 output tokens/s.}
-  \label{tab:full-sync-accuracy}
-  \centering
-  \small
-  \begin{tabular}{@{}lrrr@{}}
-    \toprule
-    & & \multicolumn{2}{c}{Output tokens/s} \\
-    \cmidrule(l){3-4}
-    Rollout layout & GPUs & Modeled & Measured \\
-    \midrule
-    $8\times\mathrm{TP2}$                      & 16 & \textbf{4,400} & \textbf{3,885.6} \\
-    $4\times\mathrm{TP4}$                      & 16 & 4,050 & 3,785.9 \\
-    $12\times\mathrm{TP2}$                     & 24 & 4,210 & 3,624.5 \\
-    $6\times\mathrm{TP4}$                      & 24 & 3,950 & 3,621.0 \\
-    $8\times\mathrm{TP2}+\mathrm{TP4}$         & 20 & 4,130 & 3,601.5 \\
-    $8\times\mathrm{TP2}+2\times\mathrm{TP4}$  & 24 & 4,170 & 3,582.0 \\
-    $\mathrm{TP8}+2\times\mathrm{TP4}$          & 16 & 3,870 & 3,548.2 \\
-    $3\times\mathrm{TP8}$                      & 24 & 3,550 & 3,172.5 \\
-    $2\times\mathrm{TP8}$                      & 16 & 3,190 & 3,016.1 \\
-    \bottomrule
-  \end{tabular}
-\end{table}
+\noindent\textbf{Layout selection.}
+Figure~\ref{fig:nine-milp} shows that the planner selects the fastest measured layout under both policies. With direct transfers, it selects C1 ($8\times\mathrm{TP2}$), which achieves 6,478 output tokens/s. With optimized transfers, it selects C2 ($12\times\mathrm{TP2}$), which achieves 7,795 output tokens/s. Each layout also leads in both timed steps under its respective policy. The throughput loss relative to the best of the nine measured layouts is zero in both cases.
 
-Adding four TP2 replicas on the restricted host saves 51.49~s of predicted generation time per step, but raises predicted weight transfer time from 18.10 to 134.32~s. The corresponding network transfers averaged 25.20 and 194.83~s, respectively, over three updates. Including result return, the predicted $G+R+S$ rises from 592.35 to 658.08~s per step.
-
-In a second experiment using delta weight updates, $6\times\mathrm{TP4}$ reached 3,313.9 output tokens/s and the full-checkpoint model's choice, $8\times\mathrm{TP2}$, ranked second at 3,305.6. Each layout led in one of the two timed steps. The two experiments also used different trainer hosts and software versions.
+\noindent\textbf{Ranking accuracy.}
+With direct transfers, the planner orders 22 of 36 layout pairs correctly, with a Spearman rank correlation of 0.267. It ranks C2 second and C7 last, whereas they finish sixth and fourth, respectively. With optimized transfers, 34 of 36 pairs agree and the correlation rises to 0.950. Even the measured order can vary across steps. For example, optimized C5 and C1 differ by only 0.16\% in aggregate throughput and exchange ranks between the two steps.
 
 \subsection{End-to-End Strategy Effectiveness}
-Selecting a layout by rollout throughput alone favors $12\times\mathrm{TP2}$, which generated 10,317.5 output tokens/s during rollout. With full weight updates, the planner's $8\times\mathrm{TP2}$ layout delivered 7.2\% higher end-to-end throughput using eight fewer rollout GPUs (Table~\ref{tab:full-sync-accuracy}).
+\label{sec:eval-e2e}
+
+\noindent\textbf{Scaling out across regions.}
+To isolate the benefit of the eight remote GPUs in Section~\ref{sec:scale-out-motivation}, we compare 16 and 24 GPUs with optimized transport in both cases (Figure~\ref{fig:nine-milp}). Adding Slow increases throughput by 5.14\% at TP2, 10.94\% at TP4, and 17.51\% at TP8. TP8 benefits most in relative terms, while TP2 achieves the highest absolute throughput.
+
+\noindent\textbf{Effect of checkpoint transport.}
+At TP2, adding Slow increases the mean time to deliver a full checkpoint from 264.2 to 919.9~s. With optimized transfers, adding Slow saves 20.0~s of generation and adds only 4.3~s to checkpoint transport. Mean step time falls from 906.1 to 881.8~s. C2 also produces 2.3\% more output tokens over the two steps. Both effects contribute to its 5.14\% throughput gain over C1.
+
+\noindent\textbf{Effect of transport at a fixed layout.}
+Optimizing transport yields a geometric mean speedup of $1.45\times$ over direct transfers across the nine layouts. The speedup is $1.80\times$ for the five layouts using Slow and $1.10\times$ for the other four. C2 gains the most, from 4,079 to 7,795 output tokens/s ($1.91\times$). This gain includes all three transport optimizations. With a 24-GPU rollout budget, peak throughput rises by 20.33\% from direct C1 to optimized C2.
+
+\noindent\textbf{Load balance across sites.}
+Slow generates 306 of 1,920 responses (15.94\%) across the five optimized layouts that use it. In all 15 steps, Slow finishes generation at least 11.32~s before the last site, or at least 10.98~s if we include trace publication. In step~3 of C4, for example, Slow finishes 36.57~s after Fast but 13.60~s before Local. In C2, all three sites host four TP2 replicas each. We assign 52 responses each to Local and Fast and 24 to Slow. Slow finishes 72.00~s early on average. With the same quotas, Slow also finishes early in all 15 unoptimized steps. The throughput drop in Figure~\ref{fig:tp-scale-out} thus occurs even when generation never waits for Slow.
+
+Averages can hide stalls. We repeat C2 on different hosts with the same prompts, seeds, and assignment, using sorted, layer-major R3 records and a separate publisher process. Slow finishes 42.17~s early on average but delays step~2 by 15.87~s. The other two steps incur no wait, giving a mean wait of 5.29~s.
 
 \subsection{Planner Scalability Analysis}
-Each retained host configuration contributes one binary variable to Eq.~\eqref{eq:sync-milp}. The three-host, 128-response instance has 999 nonempty cluster layouts and yields 1,536 host configurations. After candidate generation, HiGHS took 0.15~s on CPU to certify the minimum predicted time and 0.02~s for the GPU-count tie-break.
+\label{sec:eval-planner-size}
+
+With TP degrees 2, 4, and 8, each eight-GPU host admits ten replica layouts including the idle layout. Enumerating placements across $H$ hosts yields $10^H-1$ nonempty layouts, or 999 for our three hosts, before assigning responses. Algorithm~\ref{alg:sync-plan} retains at most one option for each feasible pair of GPU count and response count per host. For 128 responses, each host has 128 possible positive loads at two, four, or eight GPUs, and 127 at six GPUs since that layout needs at least two replicas. Including the idle option gives at most 512 binary variables per host, or 1,536 in our deployment. Thus the number of variables grows linearly with the number of hosts for a fixed batch size and GPU budget per host.
+
+\subsection{Topology-Aware R3 Transport}
+\label{sec:eval-routing}
+
+\begin{table}[!htb]
+  \caption{R3 transport with L40S GPUs at Slow. The intervals overlap. Savings use unrounded times.}
+  \label{tab:eval-r3-time}
+  \centering
+  \small
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrr@{}}
+    \toprule
+    \multicolumn{4}{@{}l}{\textit{(a) Initial placement with topology-aware routing}} \\
+    \addlinespace[2pt]
+    Route & MiB & All R3 & Within source \\
+    \midrule
+    Local $\to$ Trainer & 813.86 & 41.80\% & 100.00\% \\
+    Fast $\to$ Trainer & 393.79 & 20.22\% & 50.03\% \\
+    Fast $\to$ Local $\to$ Trainer & 393.29 & 20.20\% & 49.97\% \\
+    Slow $\to$ Trainer & 0.00 & 0.00\% & 0.00\% \\
+    Slow $\to$ Local $\to$ Trainer & 204.92 & 10.52\% & 59.18\% \\
+    Slow $\to$ Fast $\to$ Trainer & 141.36 & 7.26\% & 40.82\% \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textit{(b) R3 return time}} \\
+    \addlinespace[2pt]
+    Interval & Direct & Via relays & Time saved \\
+    \midrule
+    Active transfer & 7.560\,s & 4.792\,s & 2.769\,s (36.62\%) \\
+    Last output to last read & 3.454\,s & 2.617\,s & 0.838\,s (24.25\%) \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/fig4_c2_r3_panels_a.png}
+  \caption{R3 bytes per route in the H200 runs of C2. Routes reflect the initial placement over three steps. The trainer can read a different copy.}
+  \Description{The direct run assigns 1,128.9 MiB from Slow to the trainer. The optimized run sends 785.6 MiB to Fast and 336.4 MiB to Local. Fast also stages 1,182.7 MiB of its own data at Local.}
+  \label{fig:eval-r3-routes}
+\end{figure}
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/fig4_c2_r3_first_hop.png}
+  \caption{First-hop R3 traffic from Slow in optimized C2. Bars show fractions of each response's compressed R3 bytes, ordered by the share sent to Fast.}
+  \Description{Seventy responses send data to both Fast and Local. Two send all bytes to Fast. No response sends bytes directly to the trainer.}
+  \label{fig:eval-r3-first-hop}
+\end{figure}
+
+\noindent\textbf{R3 return time.}
+We compare direct and topology-aware transfers using eight L40S GPUs at Slow and eight H200s each at Local, Fast, and the trainer. Slow reaches the trainer at 1~Gbps and each relay at 10~Gbps. We run one step per policy with the same hosts, prompts, seeds, checkpoint deltas, Zstd compression, and 12 TP2 replicas. Local, Fast, and Slow generate 52, 52, and 24 responses, respectively. Of 128 responses, 96 match token for token. The topology-aware run publishes 1.42\% fewer compressed R3 bytes.
+
+As Table~\ref{tab:eval-r3-time} shows, Slow sends 59.18\% of its R3 bytes through Local and 40.82\% through Fast. Routing through these relays reduces active transfer time from 7.560 to 4.792~s (36.62\%). We take the union of staging and trainer read intervals so that concurrent transfers count once. Slow's first hop takes 2.952~s instead of 6.140~s, offsetting the 1.023~s spent staging data from Fast to Local. Among the 18 responses at Slow with identical output tokens and compressed sizes, every first hop completes faster. Median latency drops from 216.34 to 112.89~ms.
+
+Transfers can overlap generation. We also time the interval from the last generated response to the last R3 read, including intervening work. Routing through the relays shortens this interval from 3.454 to 2.617~s (24.25\%).
+
+\noindent\textbf{Path selection in the H200 deployment.}
+In the two C2 runs, both policies assign the same 384 requests to the same replicas. Counting each byte once at publication, the two runs produce similar R3 volumes (6,156 and 6,150~MiB). Figure~\ref{fig:eval-r3-routes} shows how the paths differ. With direct transfers, Slow sends 1,128.87~MiB to the trainer. With optimized transfers, Slow sends 70.02\% of its bytes to Fast and 29.98\% to Local. Fast also stages 48.52\% of its own R3 bytes at Local.
+
+The system splits individual traces across paths. In Figure~\ref{fig:eval-r3-first-hop}, 70 of Slow's 72 responses use both relays. The other two go entirely to Fast. Across the five optimized layouts, 291 of 306 responses use both relays. Only three also use the direct link, which carries 0.09\% of Slow's R3 bytes.
+
+\subsection{R3 Compression}
+\label{sec:eval-compression}
+
+\begin{figure}[!htbp]
+  \centering
+  % Keep the common legend, then place (a) above the original (b,c) pair.
+  \includegraphics[trim=216bp 250bp 194bp 6bp,clip,width=\columnwidth]{figures/fig5_r3_compression.png}\par
+  \smallskip
+  \includegraphics[trim=3bp 7bp 467bp 37bp,clip,width=0.89\columnwidth]{figures/fig5_r3_compression.png}\par
+  \medskip
+  \includegraphics[trim=342bp 7bp 8bp 37bp,clip,width=\columnwidth]{figures/fig5_r3_compression.png}
+  \caption{R3 compression on Qwen3.6-35B-A3B. (a) Matched batches at Zstd level~1. (b,c) Online traffic and active time as we change the layout and worker count (B), controller (C), and publisher process (D) in succession.}
+  \Description{The sorted, layer-major layout produces the smallest payload for every matched batch. B moves fewer bytes than A but takes longer. D records the shortest active transfer time of 4.37 seconds.}
+  \label{fig:eval-r3-compression}
+\end{figure}
+
+\noindent\textbf{Compression on identical inputs.}
+We encode the same three batches of 128 ArXivMath responses with plain Zstd and with the sorted, layer-major layout (Section~\ref{sec:replay-compression}). Both use identical frame boundaries and 16 workers.
+
+At level~1, plain Zstd reduces the payload from 6.253 to 6.093~GB. Sorting and transposing reduce it to 4.814~GB (Figure~\ref{fig:eval-r3-compression}(a)), saving 20.99\% over plain Zstd and 23.02\% over raw R3. At level~9, the two layouts yield 5.779 and 4.211~GB, respectively.
+
+\begin{figure}[!t]
+  \centering
+  % Keep each pair of panels in its original row and scale the legend separately.
+  \includegraphics[trim=139bp 250bp 117bp 6bp,clip,width=\columnwidth]{figures/fig5_r3_lossless.png}\par
+  \smallskip
+  \includegraphics[trim=20bp 7bp 11bp 49bp,clip,width=\columnwidth]{figures/fig5_r3_lossless.png}
+  \caption{Order-preserving compression for contiguous reads of packed synthetic documents. Each document uses one or $4N$ ranges or Zstd frames, where $N$ is the CP degree. Read time includes decoding and validation.}
+  \Description{At CP32 a single compressed frame per document causes 150 GiB of reads. Splitting each document into 128 frames reduces reads to 17.77 GiB and time to 24.68 seconds.}
+  \label{fig:eval-r3-frames}
+\end{figure}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[trim=204bp 250bp 181bp 6bp,clip,width=0.82\columnwidth]{figures/fig6_cp_rank.png}\par
+  \smallskip
+  \includegraphics[trim=14bp 7bp 11bp 49bp,clip,width=\columnwidth]{figures/fig6_cp_rank.png}
+  \caption{R3 reads by $N$ CP ranks. Each document has $2N$ chunks. Ranks read full rows, whole chunks overlapping their slice, or only their assigned bytes.}
+  \Description{Exact slices read 60.49 GiB in both settings. They complete fastest at CP4. At CP32, whole chunks finish in 35.64 seconds and exact slices in 47.24 seconds.}
+  \label{fig:eval-cp-rank}
+\end{figure}
+
+\noindent\textbf{Online transfer.}
+We use CP4 and the same assignment for four one-step runs. A is the L40S run with relays in Table~\ref{tab:eval-r3-time} (plain Zstd, four workers). B enables the sorted layout with 16 workers. C replaces the Python placement controller with the native Mooncake Store master~\cite{mooncakestore}. D also moves publication to a separate process. B--D supply the inputs to Figure~\ref{fig:eval-r3-compression}(a).
+
+Figure~\ref{fig:eval-r3-compression}(b) counts relay traffic and all trainer reads. Panel~(c) excludes codec time. B transfers 22.06\% fewer bytes than A but takes 8.35\% longer. Staging costs an extra 0.45~s while trainer reads save 0.05~s. Active time falls to 4.468~s in C and 4.369~s in D. Relative to A, D reduces traffic by 19.87\% and active time by 8.82\%. These comparisons include differences in response length.
+
+\subsection{Parallel Reads for R3 Replay}
+\label{sec:eval-reads}
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[trim=199bp 247bp 150bp 8bp,clip,width=0.90\columnwidth]{figures/fig6_cp_gpu.png}\par
+  \smallskip
+  \includegraphics[trim=25bp 7bp 11bp 49bp,clip,width=\columnwidth]{figures/fig6_cp_gpu.png}
+  \caption{RDMA reads and replay time on 16 FSDP ranks. Bars and whiskers show the median and range of three trials.}
+  \Description{Full reads transfer 11.96 GiB. Rank-zero distribution and direct reads both transfer 2.58 GiB over RDMA, with median replay times of 1.678 and 0.975 seconds.}
+  \label{fig:eval-gpu-replay}
+\end{figure}
+
+\noindent\textbf{Read granularity.}
+We compare compression frames (Figure~\ref{fig:eval-r3-frames}) and read strategies (Figure~\ref{fig:eval-cp-rank}) on the same 512 synthetic documents of 256--512~Ki tokens each. We pack four documents per row for a total of 202,971,648 tokens and 60.49~GiB of R3. CP4 uses two DP groups on one CPU host and CP32 uses one group on four hosts. Within each setting we fix placement and test each strategy once. Timing covers reads, assembly, and validation.
+
+Figure~\ref{fig:eval-cp-rank} shows the cost of fetching the same data at every rank. Full reads transfer 241.96~GiB at CP4 and 1,935.69~GiB at CP32. Reading each rank's slice once reduces both totals to 60.49~GiB. This speeds up reads by $3.70\times$ at CP4 and $19.87\times$ at CP32. The fastest strategy depends on the deployment. At CP4, exact slices finish in 33.09~s, ahead of whole chunks at 38.48~s. At CP32, whole chunks transfer 7.55~GiB more than exact slices but finish 11.60~s earlier.
+
+\noindent\textbf{Compression granularity.}
+A partial read requires decoding a full Zstd frame. Figure~\ref{fig:eval-r3-frames} shows reads of contiguous slices with expert order preserved. At CP32, shared frames cause repeated reads totaling 150.00~GiB with one frame per document. Splitting each document into $4N$ frames ($N$ CP ranks) reduces reads to 17.77~GiB. At this granularity, compression cuts CP32 read time from 32.40 to 24.68~s but raises CP4 read time from 33.37 to 40.35~s. Synthetic IDs compress more readily than the model traces in Figure~\ref{fig:eval-r3-compression}.
+
+\noindent\textbf{GPU replay.}
+We replay four synthetic 512K-token documents on a small model with 16 fully sharded data parallel (FSDP) ranks across two H200 hosts. A third host serves each document in 32 frames over RDMA. Each rank reads its own auxiliary fields. RDMA traffic includes these fields and excludes NCCL scatter. We time replay from the first publication through the final synchronized update.
+
+In Figure~\ref{fig:eval-gpu-replay}, having rank~0 read R3 and scatter it via NCCL cuts RDMA reads from 11.96 to 2.58~GiB. Median replay time falls from 1.974 to 1.678~s. Reading each rank's slice directly transfers the same 2.58~GiB over RDMA and avoids the scatter. This reduces replay time by a further 41.92\%, to 0.975~s.
 
 \subsection{Effect of R3 Compression on Reward}
 \label{sec:r3-quality}
-Discarding the score order of the selected experts preserved training quality in our 30-step experiment. The encoder sorts expert IDs within each token and layer before applying Zstandard at level~9. During replay the trainer uses those IDs to retrieve the corresponding router scores and compute gate weights (Section~\ref{sec:replay-compression}). Training rewards followed similar trajectories with compressed and raw R3 (Figure~\ref{fig:r3-rewards}). At step~30, mean reward on 228 held-out problems was approximately 0.77 with compressed R3 and 0.70 with raw R3.
 
-\begin{figure}[htbp]
+\begin{figure}[H]
   \centering
   \includegraphics[width=\columnwidth]{figures/img_v3_0217u_3ac8aef3-207c-4604-8e0d-3b67451f290g.png}
-  \caption{Mean reward with raw and compressed R3 during training (left) and on 228 held-out problems (right).}
-  \Description{Dashed blue circles denote raw R3 and solid orange squares denote sorted R3 with Zstandard level 9. Both training curves dip near 0.58 at step 6 and finish above 0.9. Holdout rewards are close at step 20 and finish near 0.70 for raw R3 and 0.77 for compressed R3.}
+  \caption{Mean reward with raw and sorted R3.}
+  \Description{Training rewards follow similar trajectories over 30 steps. The held-out means are close at step 20 and finish near 0.70 for raw R3 and 0.77 for sorted R3 with Zstd level 9.}
   \label{fig:r3-rewards}
 \end{figure}
+
+We compare raw R3 with sorted expert IDs compressed at Zstd level~9. The trainer looks up scores by expert ID (Section~\ref{sec:replay-compression}). Training rewards track each other over 30 steps (Figure~\ref{fig:r3-rewards}). We observe no loss in final mean reward on 228 held-out problems, with 0.77 for sorted R3 and 0.70 for raw R3.
 
 \section{Discussion}
 

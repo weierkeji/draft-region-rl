@@ -1,0 +1,79 @@
+% !TeX root = ../../main.tex
+\subsection{Adding a Region Can Slow RL Training}
+\label{sec:motivation-scaling}
+
+\begingroup
+\captionsetup[figure]{skip=4pt}
+\setlength{\intextsep}{7pt plus 2pt minus 2pt}
+% Reserve the same 680 by 388 canvas as the other motivation panels.
+\newcommand{\scalingpanel}[1]{%
+  \IfFileExists{#1}{\includegraphics[width=\columnwidth]{#1}}{%
+    \begingroup
+    \setlength{\fboxsep}{0pt}%
+    \color[gray]{0.7}%
+    \fbox{\rule{0pt}{\dimexpr0.57059\columnwidth-2\fboxrule\relax}%
+          \rule{\dimexpr\columnwidth-2\fboxrule\relax}{0pt}}%
+    \endgroup}}
+
+Adding a rollout site lets more workers generate responses in parallel.
+In synchronous RL, however, the trainer cannot update the policy until it has received the last trajectory and its reward.
+The time to assemble a batch therefore includes both distributing the policy to workers and collecting their traces.
+
+% Illustrative deployment from main@60d0240, distinct from the H200 runs below.
+Consider the three rollout sites in Figure~\ref{fig:cross-region-topology}.
+In Region~A, the trainer reaches a local H200 cluster over 200~Gbps RoCE and an H100 cluster over a 30~Gbps LAN.
+An L40S cluster in Region~B connects over a 1~Gbps wide-area link.
+
+\begin{figure}[!htb]
+  \centering
+  \scalingpanel{figures/motivation/pdf/06-region-topology.pdf}
+  \caption{Illustrative deployment with three rollout sites. Each receives the same checkpoint but returns only the traces and rewards for its share of the batch.}
+  \Description{An H200 trainer in Region A connects to H200 and H100 workers at 200 and 30 Gbps, respectively, and to L40S workers in Region B at 1 Gbps. Weights travel out and trajectories, routing records, and rewards travel back.}
+  \label{fig:cross-region-topology}
+\end{figure}
+
+The sites differ in how fast they generate tokens and how many sequences fit in GPU memory~\cite{he2026hetrl}.
+With an equal split, the faster sites can run out of work while the trainer waits for a slower site to finish.
+Giving that site fewer responses can shorten generation and reduce the volume of traces it returns.
+
+Reducing a site's share of the batch leaves one cost unchanged.
+With full weight synchronization, a site assigned even one response needs the entire checkpoint.
+For a 70.33~GB checkpoint, delivery at line rate would take 2.8~s to the H200 cluster, 18.8~s to the H100 cluster, and 562.6~s to the L40S cluster.
+Even if all three transfers start together, the remote workers must wait more than nine minutes before they can use the new policy.
+
+% Direct transfers in the 1 Gbps experiment, archived in experiment@bca6792
+% (paper.tex and figures/fig2_nine_milp.pdf). The 4.19 Gbps runs in the
+% evaluation use a different testbed and are not part of this figure.
+We measured the effect of adding a third site in a separate, all-H200 deployment.
+Eight GPUs trained Qwen3.6-35B-A3B~\cite{qwen2026qwen36} on ArXivMath.
+Two rollout sites, \emph{Local} and \emph{Fast}, each had eight GPUs and connected to the trainer over RDMA and TCP, respectively.
+We added eight GPUs at \emph{Slow}, whose direct link to the trainer delivered about 1~Gbps.
+Each GPU at Slow had access to 66 of its 132 streaming multiprocessors and 80~GiB of memory.
+
+We ran each configuration once on the same 48 problems over three synchronous steps.
+Each step used 16 problems and eight responses per problem, for a fixed batch of 128 responses.
+The trainer sent a full checkpoint directly to each active site and retrieved uncompressed traces.
+We repeated the comparison with two, four, and eight GPUs per rollout replica (TP2, TP4, and TP8).
+We measured throughput by dividing the number of output tokens generated in steps two and three by the combined duration of those steps, including checkpoint transfer, generation, trace retrieval, and training.
+
+\begin{figure}[!htb]
+  \centering
+  \scalingpanel{figures/motivation/pdf/07-region-throughput.pdf}
+  \caption{Measured end-to-end throughput on Local and Fast (16 GPUs) and with Slow added (24 GPUs). Each pair uses the same number of GPUs per replica.}
+  \Description{Adding the remote host lowers output tokens per second from 6,478 to 4,079 at TP2, from 6,148 to 4,012 at TP4, and from 4,799 to 3,718 at TP8.}
+  \label{fig:tp-scale-out}
+\end{figure}
+
+Adding 50\% more rollout GPUs reduced end-to-end throughput at all three tensor parallelism degrees (Figure~\ref{fig:tp-scale-out}).
+The loss ranged from 22.5\% at TP8 to 37.0\% at TP2.
+At TP2, each of the three sites ran four replicas.
+Local and Fast each generated 52 responses and Slow generated only 24.
+In all three steps, Slow finished while at least one of the other sites was still generating responses.
+Generation took 31.1~s less per step, but mean checkpoint transfer time rose from 264.2 to 919.9~s.
+As a result, throughput fell from 6,478 to 4,079 output tokens/s.
+
+Even within a single deployment, the effect of adding a site can depend on how many GPUs each replica uses.
+In a separate study, the first two rollout hosts received checkpoints at 1,274.33 and 31.09~Gbps, and a third host at 4.19~Gbps (Section~\ref{sec:setup}).
+Adding that host reduced TP2 throughput from 3,885.6 to 3,624.5 output tokens/s but increased TP8 throughput from 3,016.1 to 3,172.5 output tokens/s (Table~\ref{tab:full-sync-accuracy}).
+Whether a region speeds up training depends on how much generation time its GPUs save and how long the rest of the system must wait for its transfers.
+\endgroup

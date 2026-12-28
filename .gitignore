@@ -1,0 +1,11 @@
+# Local LaTeX intermediates. The current manuscript is main.pdf.
+/*.aux
+/*.bbl
+/*.blg
+/*.fdb_latexmk
+/*.fls
+/*.log
+/*.out
+/*.synctex.gz
+/comment.cut
+/paper.pdf

@@ -37,6 +37,65 @@ GIB = 2**30
 HEIGHT = 388
 
 
+def backlog_size(batch):
+    """One full batch per allowed version of lag, excluding the batch in use."""
+    # Model card and report references in the paper: qwen35a3b, qwen2026qwen35,
+    # kimik3. Only routed experts need a replay ID.
+    models = [
+        ("Qwen3.5-35B", 40, 8, 1, LIGHT),
+        ("Qwen3.5-397B", 60, 10, 2, BLACK),
+        ("Kimi K3", 93 - 1, 16, 2, R),
+    ]
+    assert batch["tokens"] == batch["traces"] * 524288 == 2**27
+    sizes = [batch["tokens"] * layers * k * width for _, layers, k, width, _ in models]
+    assert sizes[0] == batch["r3_bytes"]
+    d.start(
+        "00-r3-backlog",
+        "Raw R³ staging volume",
+        "Projected routing IDs for 256 full-length traces per queued batch. "
+        "The table gives the line-rate time for one batch, excluding other trace fields.",
+        HEIGHT,
+        680,
+    )
+    txt(6, 16, "Projected R³ backlog (GiB)", 21, True, K, "l")
+    txt(674, 16, "256 traces × 512K tokens", 19, True, R, "r")
+    rule(6, 34, 674, 34, K, 1.65)
+    for x, (name, *_, color) in zip((26, 265, 532), models, strict=True):
+        rect(x, 46, 24, 15, color, K, 1.2)
+        txt(x + 33, 54, name, 17, True, K, "l")
+    baseline = 212
+    scale = 130 / 6000
+    for tick in (0, 2000, 4000, 6000):
+        y = baseline - tick * scale
+        rule(70, y, 669, y, L, 1, True)
+        txt(61, y, f"{tick:,}", 16, False, S, "r")
+    line([(70, 75), (70, baseline), (669, baseline)], K, 1.3)
+    for center, lag in zip((170, 370, 570), (1, 5, 15), strict=True):
+        for offset, model, payload in zip((-59, 0, 59), models, sizes, strict=True):
+            gib = payload * lag / GIB
+            x = center + offset
+            h = gib * scale
+            rect(x - 22, baseline - h, 44, h, model[-1], K, 1)
+            tag(x, baseline - h - 12, f"{gib:,.0f}", 16, R if model[-1] == R else K)
+        txt(center, 232, f"Max staleness {lag}", 17, True)
+    split(250)
+    txt(6, 270, "One batch at line rate (s)", 18, True, K, "l")
+    txt(674, 270, "Routing IDs only", 17, True, S, "r")
+    rates = (1, 10, 30, 100)
+    head(6, 297, "Model", "l")
+    head(201, 297, "B/token")
+    for j, rate in enumerate(rates):
+        head(303 + 106 * j, 297, f"{rate} Gbps")
+    for i, (model, payload) in enumerate(zip(models, sizes, strict=True)):
+        y = 322 + i * 26
+        c = R if model[-1] == R else K
+        txt(6, y, model[0], 17, True, c, "l")
+        txt(201, y, f"{payload // batch['tokens']:,}", 17, False, c)
+        for j, rate in enumerate(rates):
+            txt(303 + 106 * j, y, f"{8 * payload / (rate * 1e9):,.1f}", 17, True, c)
+    end()
+
+
 def rack(x, y, fill):
     """Three editable server trays, centered at the site's position."""
     edge = R if fill == ROSE else K
@@ -352,6 +411,7 @@ def export():
     for folder in ["svg", "pages", "png", "pdf"]:
         (ROOT / folder).mkdir(exist_ok=True)
     data = json.loads((ROOT / "observations.json").read_text())
+    backlog_size(data["batches"][0])
     route(data["route"])
     backlog(data["queue"])
     memory(data["memory"])
@@ -382,7 +442,7 @@ def export():
         unref(im)
     dispose(doc)
     finalize(bundle)
-    print("Four motivation figures exported with no layout warnings.")
+    print(f"{len(d.pages)} motivation figures exported with no layout warnings.")
 
 
 if __name__ == "__main__":

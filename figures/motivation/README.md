@@ -1,8 +1,28 @@
-# Motivation 实测图 · 审阅版
+# Motivation · R³ 暂存需求与传输实测
 
-[四页矢量 PDF](motivation.pdf) · [四页 Draw.io](motivation.drawio) · [单图 PDF](pdf/) · [SVG](svg/) · [三倍 PNG](png/) · [可编辑单图](pages/)
+[五页矢量 PDF](motivation.pdf) · [五页 Draw.io](motivation.drawio) · [单图 PDF](pdf/) · [SVG](svg/) · [三倍 PNG](png/) · [可编辑单图](pages/)
 
-三台 CPU 主机模拟四个角色，Local 与 Trainer 同机，Fast 和 Slow 各占一台。每条合成轨迹含 524,288 个 token，按 35A3B 的形状构造。跨机传输使用 Mooncake TCP。图中机房位置示意相对远近，距离不按比例绘制。链路带宽上限与单向时延为实验配置，耗时和吞吐来自实际传输与校验。各图计时范围不同，均不代表完整训练耗时。文件名沿用实验编号，合订版按 (a) 至 (d) 排列。
+## 00　满长轨迹下的 R³ 积压估算
+
+[![三个模型在最大 staleness 为 1、5、15 时的暂存量与单批传输时间](svg/00-r3-backlog.svg)](pdf/00-r3-backlog.pdf)
+
+每批 256 条轨迹，假设每条达到 512K（524,288）个 token。每个策略版本差对应一整批等待消费的轨迹，排除正在训练的一批。最大 staleness 限制策略版本差，实际队列深度还取决于生产和消费速率。图中只计原始路由专家 ID，排除共享专家、其他字段、压缩和重复读取。
+
+| 模型 | 路由层 × 每层选中数 × 字节/ID | 每批 | 5 批 | 15 批 |
+|---|---:|---:|---:|---:|
+| [Qwen3.5-35B-A3B](https://huggingface.co/Qwen/Qwen3.5-35B-A3B) | 40 × 8 × 1 | 40 GiB | 200 GiB | 600 GiB |
+| [Qwen3.5-397B-A17B](https://huggingface.co/Qwen/Qwen3.5-397B-A17B) | 60 × 10 × 2 | 150 GiB | 750 GiB | 2,250 GiB |
+| [Kimi K3](https://huggingface.co/moonshotai/Kimi-K3) | (93 − 1) × 16 × 2 | 368 GiB | 1,840 GiB | 5,520 GiB |
+
+两款 Qwen 使用扩展上下文的长度假设。Kimi K3 有 896 个路由专家，使用 16 位整数存储每个 ID。每批原始字节数等于 256 × 524,288 × 每个 token 的路由字节数。单批理想传输秒数为字节数 × 8 ÷（链路 Gbps × 10⁹）。
+
+历史实验 06 的 512 条变长轨迹共 202,971,648 个 token。对应的原始数据对照记录了 64,950,927,360 字节（60.49 GiB）。CP32 压缩基线的 150.00 GiB 包含不同 rank 的重复读取，不能用来估算常驻空间。
+
+## 实验设置
+
+三台 CPU 主机模拟四个角色，Local 与 Trainer 同机，Fast 和 Slow 各占一台。每条合成轨迹含 524,288 个 token，按 35A3B 的形状构造。跨机传输使用 Mooncake TCP。图中机房位置示意相对远近，距离不按比例绘制。链路带宽上限与单向时延为实验配置，耗时和吞吐来自实际传输与校验。各图计时范围不同，均不代表完整训练耗时。文件名沿用实验编号，合订版首页为估算图，后续四页按 (a) 至 (d) 排列。
+
+相同的 256 条轨迹在 12 s 窗口内发布。全部本地和三地分布两次实测，从发布开始到最后一次校验完成分别花费 26.91 s 和 136.62 s。独立 GPFS 写入测试中，四次各写 14.74 GiB，按负载字节数除以写入阶段墙钟时间得到 1,003–1,320 MiB/s。这一范围仅用来比较写入速率。
 
 ## 01　更快的第一跳导致绕路
 
@@ -34,11 +54,11 @@ Slow 保存原始轨迹。图上方的 27.47 GiB 是其 205 GiB 源缓冲池扣�
 
 ## 数据和复现
 
-[observations.json](observations.json) 保存基线读数、链路配置、逐条就绪时刻，以及实验 05 的放置位置与按站点统计的字节数。汇总值取自 `cross-region-rl/01-new-experiments` 的 01、02、03、05 四份 `results.csv` 与第一组的 `waves.csv`。原始阶段时间、容量记录和校验事件来自 `cross-region-rl-full-archive/06-simulation/results` 中的对应实验，提取时核对两份记录。曲线的时间戳保留至毫秒，整批耗时取自实验计时器。样本完成时刻属于同一批内的观测。
+[observations.json](observations.json) 保存基线读数、链路配置、逐条就绪时刻，以及实验 05 的放置位置与按站点统计的字节数。汇总值取自 `cross-region-rl/01-new-experiments` 的 01、02、03、05 四份 `results.csv` 与第一组的 `waves.csv`。历史实验通过同级 `02-previous-experiments/06-cp-r3/results.csv` 核对 CP32 对照，并从完整归档的 `01-results/tables/02-r3-e2e.csv` 和 `05-evidence/r3/uncut-cp32-raw/routed.json` 交叉验证原始字节数。三地发布与独立写盘数据分别来自 `06-simulation/tables/paced.csv` 与 `fast-gpfs.csv`。原始阶段时间、容量记录和校验事件来自 `cross-region-rl-full-archive/06-simulation/results` 中的对应实验，提取时核对两份记录。曲线的时间戳保留至毫秒，整批耗时取自实验计时器。样本完成时刻属于同一批内的观测。
 
 图件与[已有配图](../../prime-rl-methods/prime-rl-r3-figures/README.md)共用绘图代码和依赖，画布为 680 × 388，PNG 为 2040 × 1164。矢量 PDF、SVG 和 PNG 中的曲线逐条绘制。Draw.io 对不足一个绘图单位的密集点会自动简化，图 02、03 的可编辑曲线使用实际就绪时刻中的代表点，保留各段等待的起止位置。
 
-在本目录运行 `python3 build.py` 可用已提交的数据重建四张图。若两份实验归档均可用，可先执行以下命令重新核对并提取读数。
+在本目录运行 `python3 build.py` 可用已提交的数据重建五张图。若两份实验归档均可用，可先执行以下命令重新核对并提取读数。
 
 ```sh
 python3 extract.py /path/to/cross-region-rl/01-new-experiments /path/to/cross-region-rl-full-archive/06-simulation

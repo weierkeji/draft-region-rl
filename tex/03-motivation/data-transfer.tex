@@ -1,66 +1,73 @@
 % !TeX root = ../../main.tex
-\subsection{Data Transfer and I/O Bottlenecks}
+\subsection{Returning Long Rollouts Across Regions}
 \label{sec:replay-background}
 
-A full weight update scales with the model size, whereas the return traffic grows with the number and length of trajectories. For long MoE rollouts, the expert IDs alone can exceed the size of a policy update.
+Moving rollout workers to another region can turn the return link into a bottleneck.
+In our replay benchmark, a batch of 512 synthetic trajectories spanning 202,971,648 tokens produced 60.49~GiB of raw R\textsuperscript{3} data.
+Each token carried eight one-byte expert IDs at each of 40 routed layers.
+For $D$ bytes and a link rate of $C$ bits/s, the transfer alone takes at least $8D/C$ seconds.
+For this batch, that is 520~s at 1~Gbps or 52~s at 10~Gbps.
+Even with perfect overlap, keeping up with the 150~s publication window requires 3.46~Gbps.
 
-\textbf{Why R3 creates substantial return traffic.}
-At each routed layer, R3 records the top $k$ expert IDs for every token. During replay, the trainer looks up its own gating scores by expert ID, so gradients still flow through the router~\cite{ma2026r3}. The order of the recorded IDs does not affect this lookup.
-
-For $T$ token positions, $L$ routed layers, and $b$ bytes per expert ID, a worker emits $T L k b$ bytes of uncompressed routing metadata.
-Qwen3.5-397B-A17B, for example, selects 10 of 512 routed experts across 60 layers~\cite{qwen2026qwen35}.
-At two bytes per ID, a single 131,072-token trajectory produces 150~MiB of routing data; a batch of 512 such trajectories totals 75~GiB, occupying a 1.3~Gbps link for roughly 496~s at line rate, with part of the transfer overlapping generation across turns.
-
-\textbf{Producer--consumer I/O mismatch.}
-Wire volume is only half of the bottleneck.
-Long-context training typically partitions each trajectory across GPUs using context parallelism (CP), so each training rank consumes only its own sequence slice and corresponding routing records.
-When rollout workers write unsharded, token-major trajectories into a centralized staging buffer, the training side must deserialize entire batches, transpose tensors from token-major to layer- or shard-aligned layouts, and scatter slices across ranks.
-This centralized read--reshard--scatter path turns experience ingestion into a host-memory, storage, and serialization I/O bottleneck even after network transfers complete.
-
-\textbf{Compression opportunities in routing traces.}
-To quantify what can be removed losslessly before transmission and storage, we analyze a NexRL rollout-only trace from Qwen3-30B-A3B, which routes eight of 128 experts at each of 48 layers~\cite{qwen2025qwen3}.
-Four rollouts for each of 32 level-5 MATH problems~\cite{hendrycks2021math} yield 128 requests and 1,178,768 token positions (prompts plus responses).
-Three structural properties stand out:
-\begin{itemize}
-  \item \textbf{Expert order is immaterial to replay.}
-  For a token with hidden state $h$ and selected expert set $S$, the MoE layer computes $\sum_{e\in S} g_e(h) E_e(h)$, where $g_e$ is the gate for expert $E_e$.
-  When the trainer gathers scores by expert ID, any permutation of $S$ preserves every expert--weight pair and produces identical outputs and gradients.
-  All permutations of a set can therefore map to a single canonical encoding.
-
-  \item \textbf{Adjacent tokens reuse experts.}
-  Within a layer, consecutive tokens share about 3.5 of their eight experts on average.
-  Figure~\ref{fig:replay-overlap} highlights experts 50, 104, and 116 persisting between the adjacent tokens \emph{need} and \emph{to} in layer~24.
-  Canonical sorting turns this overlap into repeated byte patterns that general-purpose compressors exploit effectively.
-
-  \item \textbf{Expert frequencies vary sharply by layer.}
-  In layer~24, expert~48 is chosen at 54.7\% of token positions---nearly an order of magnitude above the $8/128 = 6.25\%$ expected under uniform routing (Figure~\ref{fig:replay-frequency}).
-  Moreover, preferences diverge across depth: layer~47 peaks at expert~92 (39.3\%), and its ten most frequent IDs share no overlap with those of layer~24 (Figure~\ref{fig:replay-layers}).
-  Grouping records by layer therefore keeps both skewed ID distributions and neighboring tokens contiguous in the byte stream.
-\end{itemize}
-
-\begin{figure}[htbp]
+\begin{figure}[!b]
   \centering
-  \includegraphics[width=\columnwidth]{figures/router-replay-token-overlap.png}
-  \caption{Expert selections for 16 consecutive tokens in layer 24. The highlighted cells mark experts 50, 104, and 116, which both \emph{need} and \emph{to} select.}
-  \Description{Each column shows the eight expert IDs selected for one token. Horizontal runs of colored cells show an expert persisting across token positions.}
-  \label{fig:replay-overlap}
+  \includegraphics[width=\columnwidth]{figures/motivation/pdf/00-r3-backlog.pdf}
+  \caption{Projected R\textsuperscript{3} volume~\cite{qwen35a3b,qwen2026qwen35,kimik3} assuming one queued batch per version of lag. The table gives ideal transfer times per batch for uncompressed routing IDs.}
+  \Description{At staleness limits of 1, 5, and 15, estimated routing IDs occupy 40, 200, and 600 GiB for Qwen3.5-35B, 150, 750, and 2,250 GiB for Qwen3.5-397B, and 368, 1,840, and 5,520 GiB for Kimi K3.}
+  \label{fig:r3-backlog}
 \end{figure}
 
-\begin{figure}[htbp]
+\begin{figure*}[t]
   \centering
-  \includegraphics[width=\columnwidth]{figures/router-replay-expert-frequency.png}
-  \caption{Fraction of token positions selecting each expert in layer 24, ranked from most to least frequent. The dashed line marks uniform selection.}
-  \Description{The selection rate falls from 54.70 percent for expert 48 and 48.74 percent for expert 13 to nearly zero for the least frequently selected experts.}
-  \label{fig:replay-frequency}
-\end{figure}
+  \includegraphics[width=\columnwidth]{figures/motivation/pdf/01-write-detour.pdf}\hfill
+  \includegraphics[width=\columnwidth]{figures/motivation/pdf/02-queue-depth.pdf}\par\medskip
+  \includegraphics[width=\columnwidth]{figures/motivation/pdf/03-remote-readback.pdf}\hfill
+  \includegraphics[width=\columnwidth]{figures/motivation/pdf/05-stranded-space.pdf}
+  \caption{Staging a 44.38~GiB batch across three sites. Fast and Slow denote remote sites with different link speeds to the trainer. Local shares the trainer host. Arrows show data movement and labels give configured rates and delays. Each panel reports a separate CPU replay experiment.}
+  \Description{The write-only path passes through Slow on its way to the trainer. A queue of five or six batches leaves 102 or 128 samples of the next batch on Slow. Only the trainer has access to its GPFS copy. Changing the split of 192 MiB of per-trace capacity changes which site holds the tail in the faster measured placement.}
+  \label{fig:replay-staging}
+\end{figure*}
 
-\begin{figure}[htbp]
-  \centering
-  \includegraphics[width=\columnwidth]{figures/router-replay-layer-preferences.png}
-  \caption{Ten most frequently selected expert IDs in layers 24 and 47. Each bar gives the percentage of token positions selecting that ID in the corresponding layer.}
-  \Description{The most frequent IDs are 48, 13, and 83 in layer 24 and 92, 9, and 37 in layer 47. The tallest bars reach 54.7 and 39.3 percent, respectively.}
-  \label{fig:replay-layers}
-\end{figure}
+In fully asynchronous RL, completed trajectories can accumulate while the trainer updates the policy~\cite{areal}.
+The staleness limit $s$ bounds the policy version gap. Actual queue depth depends on how quickly each stage runs.
+To estimate storage demand, we assume $s$ batches await consumption, excluding the active batch.
+Figure~\ref{fig:r3-backlog} compares three models with 256 trajectories per batch, each at the 512K-token limit (524,288 tokens).
+In the 2.8T-parameter Kimi K3, each of 92 routed layers selects 16 of 896 experts.
+With two-byte IDs, this gives $92\times16\times2=2{,}944$ bytes per token and 368~GiB per batch.
+Five queued batches occupy 1.80~TiB and fifteen occupy 5.39~TiB.
+Even with the same token count, a single batch on a 10~Gbps link takes 34.4~s for Qwen3.5-35B, 128.8~s for Qwen3.5-397B, and 316.1~s for Kimi K3.
 
-\noindent\textbf{Implication.}
-Alleviating data and I/O bottlenecks requires a \emph{consumer-affine} data plane (\textbf{AffFlow}): producers reorder, transpose, and compress routing traces (Section~\ref{sec:replay-compression}), shard experience payloads directly into CP-native chunks, and expose rank-direct reads so training workers ingest only what they consume.
+To isolate the cost of crossing regions, we replayed the 35B configuration on three CPU hosts using Mooncake TCP with emulated link rates and delays.
+The 256 traces contained 40~GiB of routing IDs and 4.38~GiB of sampling records, tokens, log probabilities, and masks.
+We released the same traces over 12~s in both runs.
+From the start of publication through final verification, local delivery took 26.91~s.
+Keeping 86 traces local and moving 85 to each remote site raised delivery time to 136.62~s ($5.08\times$).
+Fast and Slow each returned 14.74~GiB. The trainer verified the last trace from Fast after 24.40~s of reading, then waited another 100~s for Slow to finish.
+
+Even a worker with a fast link to the trainer can put Slow on the critical path.
+In Figure~\ref{fig:replay-staging}a, Fast produced the entire batch in four 11.10~GiB waves.
+Both destinations had room for each wave and the same 2~ms delay, but Fast could write to Slow at up to 1,550~MiB/s and to the trainer at only 1,024~MiB/s.
+Choosing the nearest destination by write time sent all four waves to Slow in 30.79~s.
+The trainer then had to retrieve every byte over a 128~MiB/s link.
+That extra hop and verification accounted for 92\% of the 386.16~s total.
+
+Writing directly into the trainer's RAM would avoid the detour, but agentic RL leaves limited host memory for replay.
+Rollout workers can spill KV cache entries to host memory between tool calls, while trainers offload optimizer state, parameter chunks, forward activations, and gradients~\cite{primeintellect2025primerl}.
+In Figure~\ref{fig:replay-staging}b, 133.5~GiB of local space held three batches. A five-batch queue required 221.92~GiB, forcing some traces off site.
+Placing traces in proportion to site capacity left 102 traces of the next batch at Slow.
+The local portion was ready in 7.20~s, yet completing the batch took 141.54~s.
+
+Once local RAM fills, the network can outweigh the speed of the storage medium.
+Reading the entire batch from Slow took 355.22~s even though all the data was in RAM (Figure~\ref{fig:replay-staging}c).
+For data already at the trainer, writing to GPFS can be faster or slower than staging in remote RAM.
+Across four separate 14.74~GiB writes, a GPFS client sustained 1,003--1,320~MiB/s.
+These rates exceed the slow link's 128~MiB/s ceiling but fall below the 1,476~MiB/s measured when staging into remote RAM in Figure~\ref{fig:replay-staging}a.
+Only the trainer can access GPFS in our scenario, so a remote producer must first deliver its data to that host.
+
+Placing each trace on the first host with enough room can also leave nearby memory unused.
+In Figure~\ref{fig:replay-staging}d, Local and Fast together offered 192~MiB per trace, yet neither could hold a full 177.54~MiB trace.
+Even after distributing the 160~MiB of routing IDs across both pools, the baseline left 16~MiB free in each.
+Neither could fit the remaining 17.54~MiB, forcing 4.38~GiB of slow reads per batch.
+Changing how the data was divided between hosts reduced total staging and retrieval time in both measured pairs.
+With equal quotas the faster placement kept the tail at Fast. When the local quota grew by 10~MiB at Fast's expense, the faster placement kept it at Local.
+These results motivate planning writes and reads together, accounting for where the trainer runs and how much memory each site can spare.

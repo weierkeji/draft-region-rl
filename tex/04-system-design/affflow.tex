@@ -7,7 +7,7 @@ Under Qwen3.6-35B-A3B, storing top-8 R3 expert selections across 40 routed layer
 \subsubsection{Layer-Major Canonical Reordering and Frame Compression}
 \label{sec:replay-compression}
 
-As established in Section~\ref{sec:replay-background}, expert order within a token's top-$k$ set does not change the MoE output when the trainer gathers router scores by expert ID, adjacent tokens reuse overlapping experts, and layer distributions diverge sharply. In the default token-major layout, consecutive tokens for the same layer sit 320 bytes apart (for Qwen3.6-35B-A3B), and identical expert sets written in different score orders (e.g., \texttt{[7,2,5]} vs.\ \texttt{[2,5,7]}) appear as distinct byte sequences. Figure~\ref{fig:r3-codec} illustrates how canonical ordering exposes repeated expert sets to the compressor.
+The trainer gathers router scores by expert ID, so reordering the selected IDs preserves every expert--weight pair~\cite{ma2026r3}. In our Qwen3-30B-A3B traces, adjacent tokens share about 3.5 of their eight experts within a layer on average, and expert frequencies vary sharply across layers. In the default token-major layout, consecutive tokens for the same layer sit 320 bytes apart (for Qwen3.6-35B-A3B), and identical expert sets written in different score orders (e.g., \texttt{[7,2,5]} vs.\ \texttt{[2,5,7]}) appear as distinct byte sequences. Figure~\ref{fig:r3-codec} illustrates how canonical ordering exposes repeated expert sets to the compressor.
 
 \begin{figure}[tbp]
   \centering

@@ -1,4 +1,69 @@
 {
+  "batches": [
+    {
+      "traces": 256,
+      "tokens": 134217728,
+      "r3_bytes": 42949672960
+    },
+    {
+      "traces": 512,
+      "tokens": 202971648,
+      "r3_bytes": 64950927360,
+      "window_s": 150.0
+    }
+  ],
+  "delivery": {
+    "replay": {
+      "onsite": {
+        "wall_s": 26.913798913359642,
+        "sites": {
+          "local": {
+            "count": 256,
+            "bytes": 47656705324,
+            "last_ready_s": 14.950921759009361
+          }
+        }
+      },
+      "mixed": {
+        "wall_s": 136.6216717362404,
+        "sites": {
+          "local": {
+            "count": 86,
+            "bytes": 16009629968,
+            "last_ready_s": 12.671752482652664
+          },
+          "fast": {
+            "count": 85,
+            "bytes": 15823538912,
+            "last_ready_s": 24.3993210606277
+          },
+          "slow": {
+            "count": 85,
+            "bytes": 15823536444,
+            "last_ready_s": 124.46698311716318
+          }
+        }
+      }
+    },
+    "gpfs_writes": [
+      {
+        "bytes": 15823538912,
+        "write_s": 12.632797206752002
+      },
+      {
+        "bytes": 15823538912,
+        "write_s": 11.42842019814998
+      },
+      {
+        "bytes": 15823538912,
+        "write_s": 15.045958652161062
+      },
+      {
+        "bytes": 15823538912,
+        "write_s": 12.839340486563742
+      }
+    ]
+  },
   "route": {
     "links_mib_s_ms": {
       "fast-slow": [

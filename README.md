@@ -20,9 +20,10 @@ double-blind submission format.
 
 ```sh
 make          # builds main.pdf from main.tex and tex/
-make paper.pdf  # builds the original single-file draft
 make clean    # removes all build products
 ```
+
+[main.pdf](main.pdf) is the current rendered draft. Both `main.tex` and the compatibility entry point `paper.tex` use the same modular manuscript. The original single-file draft is archived in `archive/single-file.tex`.
 
 The Makefile is a thin wrapper around `latexmk`, so you can also call
 it directly: `latexmk -pdf main` for a one-off build, or `latexmk
@@ -35,9 +36,10 @@ it directly: `latexmk -pdf main` for a one-off build, or `latexmk
 | `main.tex` | document settings, title, abstract, chapter order and references |
 | `tex/*/main.tex` | chapter text and ordered subsection inputs |
 | `tex/*/*.tex` | subsection files with LaTeX Workshop root directives |
+| [Motivation figures](figures/motivation/README.md) | R³ storage projections, replay measurements and editable sources for Section 3.1 |
 | [Method figures](prime-rl-methods/prime-rl-r3-figures/README.md) | vector PDFs used in the modular draft, Draw.io pages, SVGs and generation scripts |
 | `prime-rl-methods/prime-rl-r3-png/` | high-resolution PNG exports of the 18 panels and the overview |
-| `paper.tex` | original single-file draft |
+| `paper.tex` | compatibility entry point for `main.tex` |
 | `background.bib` | additional sources for the modular draft |
 | `reference.bib` | bibliography |
 | `figures/` | figures; use PDF where possible and make sure fonts are embedded |

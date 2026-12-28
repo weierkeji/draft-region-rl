@@ -25,6 +25,77 @@ def equal(a, b):
     assert isclose(float(a), float(b), abs_tol=1e-6), (a, b)
 
 
+def replay_volumes(experiments, archive):
+    # The CP summary counts repeated reads by different ranks. Match the
+    # workload against its raw control to count each expert ID exactly once.
+    previous = experiments.parent / "02-previous-experiments"
+    (cp32,) = [
+        row for row in records(previous / "06-cp-r3/results.csv") if row["condition"] == "CP32"
+    ]
+    rows = records(archive.parent / "01-results/tables/02-r3-e2e.csv")
+    runs = {r["run"]: r for r in rows if r["mode"] == "routed"}
+    control, raw = (runs["uncut-cp32-" + codec] for codec in ("zstd", "raw"))
+    equal(control["read_GiB"], cp32["baseline_read_gib"])
+    equal(control["read_s"], cp32["baseline_read_s"])
+    for key in ("samples", "tokens", "micro_batches", "docs_per_batch", "window_s"):
+        assert raw[key] == control[key]
+    n = int(raw["samples"])
+    tokens = int(raw["tokens"])
+    size = int(raw["stored_bytes"])
+    receipt = load_json(archive.parent / "05-evidence/r3/uncut-cp32-raw/routed.json")
+    assert size == sum(receipt["read_bytes"].values()) == tokens * 40 * 8
+    assert n == int(raw["micro_batches"]) * int(raw["docs_per_batch"]) == 512
+
+    (single,) = [r for r in records(archive / "tables/volume.csv") if r["depth"] == "1"]
+    fixed_n = int(single["samples"])
+    fixed_tokens = fixed_n * 524288
+    fixed_size = fixed_tokens * 40 * 8
+    equal(fixed_size / GIB, single["r3_gib"])
+    for depth, r in zip((5, 6), records(experiments / "02-oldest-first/results.csv"), strict=True):
+        equal(depth * fixed_size / GIB, r["r3_gib"])
+    return [
+        {"traces": fixed_n, "tokens": fixed_tokens, "r3_bytes": fixed_size},
+        {"traces": n, "tokens": tokens, "r3_bytes": size, "window_s": float(raw["window_s"])},
+    ]
+
+
+def delivery(archive):
+    """Check the local vs. mixed replay and the independent GPFS write rates."""
+    raw = archive / "results"
+    cases = {}
+    identities = {}
+    for row in records(archive / "tables/paced.csv"):
+        name = row["case"]
+        run = load_json(raw / "paced" / (name + ".json"))
+        assert run["verified"] and len(run["samples"]) == 256
+        equal(run["wall_s"], row["wall_s"])
+        by_site = {}
+        for site in run["mib_s"]:
+            samples = [s for s in run["samples"] if s["site"] == site]
+            by_site[site] = {
+                "count": len(samples),
+                "bytes": sum(s["bytes"] for s in samples),
+                "last_ready_s": max(s["ready_s"] for s in samples),
+            }
+        cases[name] = {"wall_s": run["wall_s"], "sites": by_site}
+        identities[name] = {s["id"]: (s["bytes"], s["crc"]) for s in run["samples"]}
+    assert identities["onsite"] == identities["mixed"]
+
+    # Each GPFS write served both read tests. Count the write only once.
+    writes = []
+    for row in records(archive / "tables/fast-gpfs.csv"):
+        if row["path"] != "gpfs":
+            continue
+        folder = "paced" if row["target_mib_s"] == "1024" else "fast3072"
+        run = load_json(raw / folder / f"fast-{row['lanes']}-write.json")
+        size = sum(s["bytes"] for s in run["samples"])
+        assert size == int(row["bytes"]) and len(run["samples"]) == 85
+        equal(run["wall_s"], row["write_through_s"])
+        writes.append({"bytes": size, "write_s": run["wall_s"]})
+    assert len(writes) == 4
+    return {"replay": cases, "gpfs_writes": writes}
+
+
 def export(experiments, archive):
     raw = archive / "results"
 
@@ -58,7 +129,11 @@ def export(experiments, archive):
     assert len(waves) == 4
     equal(sum(w["stage_s"] + w["read_s"] for w in waves), route["baseline_time"])
     equal(sum(w["bytes"] * 2 for w in waves) / GIB, route["baseline_wire_gib"])
-    data = {"route": {"links_mib_s_ms": network, "free_gib": 12, "waves": waves}}
+    data = {
+        "batches": replay_volumes(experiments, archive),
+        "delivery": delivery(archive),
+        "route": {"links_mib_s_ms": network, "free_gib": 12, "waves": waves},
+    }
     queue = []
     for depth, row in enumerate(baseline(2), 5):
         d = trial(f"main/age-{depth}", 256, row["baseline_time"])

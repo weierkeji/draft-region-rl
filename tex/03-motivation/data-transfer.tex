@@ -20,23 +20,22 @@ Moving rollout workers to another region can turn the return link into a bottlen
 In our replay benchmark, a batch of 512 synthetic trajectories spanning 202,971,648 tokens produced 60.49~GiB of raw R\textsuperscript{3} data.
 Each token carried eight one-byte expert IDs at each of 40 routed layers.
 
-Transferring $D$ bytes at $C$ bits/s takes at least $8D/C$ seconds.
-For this batch, that is 520~s at 1~Gbps or 52~s at 10~Gbps.
-Keeping pace with the 150~s publication window requires at least 3.46~Gbps.
+Sending $D$ bytes at $C$ bits/s takes at least $8D/C$ seconds, or 520~s at 1~Gbps and 52~s at 10~Gbps for this batch.
+Thus, the 150~s publication window requires at least 3.46~Gbps for routing IDs alone.
 
-In fully asynchronous RL~\cite{areal}, queue depth depends on rollout and training rates.
-For a staleness limit of $s$, Figure~\ref{fig:r3-backlog} assumes $s$ queued batches, excluding the active batch.
-Each batch contains 256 trajectories at the 512K-token limit (524,288 tokens).
+In fully asynchronous RL, traces accumulate when rollout outpaces training~\cite{areal}.
+Figure~\ref{fig:r3-backlog} estimates storage for $s$ waiting batches at staleness limit $s$, excluding the active batch.
+To compare models, we fix each batch at 256 trajectories of 512K (524,288) tokens.
 Kimi K3 (2.8T parameters) selects 16 of 896 experts at each of 92 routed layers.
-Two-byte IDs require $92\times16\times2=2{,}944$ bytes per token, or 368~GiB per batch.
+Two-byte IDs thus require $92\times16\times2=2{,}944$ bytes per token, or 368~GiB per batch.
 Five batches occupy 1.80~TiB and fifteen occupy 5.39~TiB.
-At 10~Gbps, a batch takes at least 316.1~s to transfer, versus 128.8~s for Qwen3.5-397B and 34.4~s for Qwen3.5-35B.
+At 10~Gbps, one batch takes at least 316.1~s to transfer, versus 128.8~s for Qwen3.5-397B and 34.4~s for Qwen3.5-35B.
 
-We replayed the Qwen3.5-35B traces on three CPU hosts using Mooncake TCP with emulated link rates and delays.
-Each 44.38~GiB batch held 40~GiB of routing IDs and 4.38~GiB of sampling records, tokens, log probabilities, and masks.
-We released 256 traces over 12~s in both runs. From first release to final verification, local delivery took 26.91~s.
-Keeping 86 traces at the trainer (Local) and placing 85 (14.74~GiB) at each remote site, Fast and Slow, raised this to 136.62~s ($5.08\times$).
-The trainer verified Fast's last trace after 24.40~s of reading, then waited another 100~s for Slow.
+To isolate placement costs, we replayed the same Qwen3.5-35B batch on three CPU hosts using Mooncake TCP with emulated links.
+We released 256 traces (40~GiB of routing IDs and 4.38~GiB of sampling records, tokens, log probabilities, and masks) over 12~s.
+From first release to final verification, delivery took 26.91~s with all traces at the trainer (Local).
+Keeping 86 local and placing 85 at each remote site raised this to 136.62~s ($5.08\times$).
+Although Fast and Slow each returned 14.74~GiB, the trainer waited another 100~s for Slow after finishing the reads from Fast.
 
 \begin{figure}[!htb]
   \continuedfloat*
@@ -47,23 +46,28 @@ The trainer verified Fast's last trace after 24.40~s of reading, then waited ano
   \label{fig:write-detour}
 \end{figure}
 
-In a separate test (Figure~\ref{fig:write-detour}), both sites had room for each of four 11.10~GiB waves and the same 2~ms delay.
-Fast chose the higher bandwidth to Slow (1,550~MiB/s vs.\ 1,024~MiB/s to the trainer) and staged all four waves in 30.79~s.
-Readback over the 128~MiB/s link and verification took 92\% of the 386.16~s total.
+Even traces produced at Fast can take a detour through Slow.
+In Figure~\ref{fig:write-detour}, Fast chose the nearest available RAM by write time.
+Both sites could hold each 11.10~GiB wave. At equal 2~ms delays, Slow offered more bandwidth (1,550 vs.\ 1,024~MiB/s to the trainer).
+Writing all four waves took 30.79~s, but the trainer spent 355.37~s fetching and verifying them over Slow's 128~MiB/s link.
 
 \begin{figure}[!htb]
   \continuedfloat
   \centering
   \includegraphics[width=\columnwidth]{figures/motivation/pdf/02-queue-depth.pdf}
-  \caption{A five-batch queue exceeds local RAM capacity.}
+  \caption{Remote traces delay the next batch.}
   \Description{With five or six batches queued, 102 or 128 of the next batch's 256 traces remain at Slow.}
   \label{fig:queue-depth}
 \end{figure}
 
-Writing to the trainer's RAM avoids this detour, but agentic RL leaves little free host memory. Rollout workers can spill KV cache entries to host memory between tool calls, and trainers offload optimizer state, parameter chunks, forward activations, and gradients~\cite{primeintellect2025primerl}.
-In Figure~\ref{fig:queue-depth}, 133.5~GiB of local RAM held three batches. Five required 221.92~GiB.
-Placing traces in proportion to capacity left 102 traces of the next batch at Slow.
-Local traces were ready in 7.20~s, but the batch took 141.54~s.
+Ignoring the trainer's location thus led to a 386.16~s detour.
+Writing directly from Fast to trainer RAM took 14.01~s longer, but local reads saved 353.05~s, more than offsetting the slower write.
+
+In agentic RL, direct writes compete for host RAM with rollout KV caches and offloaded optimizer state, parameter chunks, activations, and gradients~\cite{primeintellect2025primerl}.
+In Figure~\ref{fig:queue-depth}, 133.5~GiB of local RAM held three batches, forcing part of the five-batch queue (221.92~GiB) off site.
+The next batch alone fit locally, yet distributing traces in proportion to capacity placed 102 of its 256 traces at Slow.
+The trainer verified all 154 local traces in 7.20~s.
+Because the batch required all 256 traces, the trainer waited another 134.34~s for the last trace from Slow, bringing the total to 141.54~s.
 
 \begin{figure}[!htb]
   \continuedfloat
@@ -74,9 +78,15 @@ Local traces were ready in 7.20~s, but the batch took 141.54~s.
   \label{fig:remote-readback}
 \end{figure}
 
-Once local RAM fills, the network can outweigh the speed of the storage medium. Reading a full batch from Slow's RAM took 355.22~s (Figure~\ref{fig:remote-readback}).
-For data already at the trainer, four 14.74~GiB writes to GPFS sustained 1,003--1,320~MiB/s, above the 128~MiB/s limit from Slow to the trainer but below the 1,476~MiB/s measured on the first hop in Figure~\ref{fig:write-detour}.
-Since only the trainer can access GPFS, a remote producer must first deliver its data to that host.
+When trainer RAM fills, storing traces on the trainer's disk can avoid this wait.
+Only the trainer can access GPFS, so Fast must first send it the traces for writing.
+In four separate 14.74~GiB tests, GPFS writes sustained 1,003--1,320~MiB/s, below the 1,476~MiB/s measured from Fast to Slow in Figure~\ref{fig:write-detour}.
+However, reading a full 44.38~GiB batch from Slow took 355.22~s (Figure~\ref{fig:remote-readback}).
+By avoiding that network read, GPFS can shorten the combined write and read time despite the extra work up front.
+
+The advantage of disk depends on the return link.
+With eight readers fetching the same 85 traces, GPFS outpaced Fast's RAM (1,561 vs.\ 853~MiB/s) when the link to the trainer was capped at 1,024~MiB/s.
+At a 3,072~MiB/s cap, Fast's RAM outpaced GPFS (1,961 vs.\ 1,372~MiB/s), so keeping the traces at Fast could avoid the disk write and shorten the read.
 
 \begin{figure}[!htb]
   \continuedfloat
@@ -87,11 +97,12 @@ Since only the trainer can access GPFS, a remote producer must first deliver its
   \label{fig:stranded-space}
 \end{figure}
 
-Choosing the first host with enough room can waste free space (Figure~\ref{fig:stranded-space}).
-Local and Fast together offered 192~MiB per trace, yet neither could hold a 177.54~MiB trace.
-After placing 160~MiB of routing IDs, each had 16~MiB free, too little for the 17.54~MiB tail. The trainer had to read 4.38~GiB from Slow per batch.
-Splitting the data differently reduced staging and readback time in both measured pairs.
-With 96~MiB per site, the faster placement kept the tail at Fast. With 106~MiB at Local and 86~MiB at Fast, the faster placement kept the tail at Local.
+Even when Local and Fast together have enough RAM, neither may have room for a whole trace.
+In Figure~\ref{fig:stranded-space}, their combined allowance of 192~MiB exceeded the average trace size of 177.54~MiB.
+Yet after splitting 160~MiB of routing IDs between them, each site had only 16~MiB free.
+Since neither could hold the remaining 17.54~MiB as a single object, the trainer still had to fetch 4.38~GiB per batch from Slow.
+Changing how the routing IDs were split freed enough space at one site for the remaining object and reduced total staging and readback time in both comparisons.
+With 96~MiB per site, the faster placement kept the object at Fast. Moving 10~MiB of capacity from Fast to Local shifted that choice to Local.
 These results motivate planning writes and reads together, accounting for where the trainer runs and how much memory each site can spare.
 
 \endgroup

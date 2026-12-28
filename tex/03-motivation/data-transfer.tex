@@ -16,12 +16,14 @@
   \label{fig:r3-backlog}
 \end{figure}
 
-Moving rollout workers to another region can turn the return link into a bottleneck.
-In our replay benchmark, a batch of 512 synthetic trajectories spanning 202,971,648 tokens produced 60.49~GiB of raw R\textsuperscript{3} data.
-Each token carried eight one-byte expert IDs at each of 40 routed layers.
+In cross-region RL, trace transportation can become a bottleneck when rollout workers return per-token data such as R\textsuperscript{3} routing records and top-$p$ sampling masks.
+Take Qwen3.5-35B-A3B~\cite{qwen35a3b} as an example.
+For each token, R\textsuperscript{3} records eight one-byte expert IDs at each of 40 routed layers.
+In a batch of 512 synthetic trajectories totaling 202,971,648 tokens, these IDs alone occupied 60.49~GiB.
 
-Sending $D$ bytes at $C$ bits/s takes at least $8D/C$ seconds, or 520~s at 1~Gbps and 52~s at 10~Gbps for this batch.
-Thus, the 150~s publication window requires at least 3.46~Gbps for routing IDs alone.
+Assuming a dedicated link with capacity $C$ bits/s, sending $D$ bytes takes at least $8D/C$ seconds.
+For 60.49~GiB of routing IDs, this bound is 520~s at 1~Gbps or 52~s at 10~Gbps.
+Meeting the 150~s publication window thus requires at least 3.46~Gbps.
 
 In fully asynchronous RL, traces accumulate when rollout outpaces training~\cite{areal}.
 Figure~\ref{fig:r3-backlog} estimates storage for $s$ waiting batches at staleness limit $s$, excluding the active batch.
@@ -31,11 +33,10 @@ Two-byte IDs thus require $92\times16\times2=2{,}944$ bytes per token, or 368~Gi
 Five batches occupy 1.80~TiB and fifteen occupy 5.39~TiB.
 At 10~Gbps, one batch takes at least 316.1~s to transfer, versus 128.8~s for Qwen3.5-397B and 34.4~s for Qwen3.5-35B.
 
-To isolate placement costs, we replayed the same Qwen3.5-35B batch on three CPU hosts using Mooncake TCP with emulated links.
-We released 256 traces (40~GiB of routing IDs and 4.38~GiB of sampling records, tokens, log probabilities, and masks) over 12~s.
-From first release to final verification, delivery took 26.91~s with all traces at the trainer (Local).
-Keeping 86 local and placing 85 at each remote site raised this to 136.62~s ($5.08\times$).
-Although Fast and Slow each returned 14.74~GiB, the trainer waited another 100~s for Slow after finishing the reads from Fast.
+We replayed 256 Qwen3.5-35B traces on three CPU hosts using Mooncake~\cite{qin2025mooncake} over TCP with emulated links.
+Over 12~s, we released 40~GiB of routing IDs and 4.38~GiB of sampling records, tokens, log probabilities, and masks.
+From first release to final verification, delivery took 26.91~s with all traces at the trainer (Local) and 136.62~s ($5.08\times$) with 86 at Local and 85 each at Fast and Slow.
+Both sites sent 14.74~GiB, yet Slow finished 100~s after Fast.
 
 \begin{figure}[!htb]
   \continuedfloat*
@@ -46,10 +47,13 @@ Although Fast and Slow each returned 14.74~GiB, the trainer waited another 100~s
   \label{fig:write-detour}
 \end{figure}
 
-In Figure~\ref{fig:write-detour}, Fast chose the nearest available RAM by write time.
-Both Slow and the trainer could hold each 11.10~GiB wave.
-At equal 2~ms delays, Slow offered more bandwidth (1,550 vs.\ 1,024~MiB/s), so Fast wrote all four waves there in 30.79~s.
-The trainer then spent 355.37~s fetching and verifying the batch over Slow's 128~MiB/s link, bringing the total to 386.16~s.
+Consider the three sites in Figure~\ref{fig:write-detour}, where Fast generates traces for the trainer.
+Fast's links to Slow and the trainer offer 1,550 and 1,024~MiB/s, respectively, both with 2~ms latency.
+The link from Slow to the trainer offers only 128~MiB/s at 12~ms.
+
+Distributed stores commonly write near the producer and read from the nearest copy~\cite{alluxiotieredlocality}.
+When Fast's RAM fills, each destination has 12~GiB free for an 11.10~GiB wave.
+Fast therefore prefers Slow for its higher bandwidth at the same low latency.
 
 \begin{figure}[!htb]
   \continuedfloat
@@ -60,8 +64,10 @@ The trainer then spent 355.37~s fetching and verifying the batch over Slow's 128
   \label{fig:queue-depth}
 \end{figure}
 
-Writing directly to trainer RAM took 14.01~s longer but eliminated the second transfer, so the batch was ready 339.03~s sooner.
-Ignoring the trainer's location can thus turn the fastest write into a detour that delays the entire batch.
+Fast wrote all four waves to Slow in 30.79~s.
+The trainer then spent 355.37~s fetching and verifying them.
+Writing to trainer RAM took  14.01~s longer, but local reads cut total time from 386.16~s to 47.13~s.
+Ignoring the trainer's location thus added a 339.03~s detour.
 
 In agentic RL, direct writes compete for host RAM with rollout KV caches and offloaded optimizer state, parameter chunks, activations, and gradients~\cite{primeintellect2025primerl}.
 In Figure~\ref{fig:queue-depth}, local RAM (133.5~GiB) could hold three of five queued batches (221.92~GiB).

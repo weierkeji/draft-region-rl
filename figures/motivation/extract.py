@@ -1,0 +1,177 @@
+"""Export baseline observations and the site assignments for each capacity pair."""
+
+import ast
+import csv
+import json
+import sys
+from math import isclose
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+MIB = 2**20
+GIB = 2**30
+
+
+def load_json(path):
+    return json.loads(path.read_text())
+
+
+def records(path):
+    with path.open(encoding="utf-8-sig") as f:
+        return list(csv.DictReader(f))
+
+
+def equal(a, b):
+    assert isclose(float(a), float(b), abs_tol=1e-6), (a, b)
+
+
+def export(experiments, archive):
+    raw = archive / "results"
+
+    def baseline(index):
+        (directory,) = experiments.glob(f"{index:02d}-*")
+        return records(directory / "results.csv")
+
+    def trial(name, samples, time, key="read_s"):
+        d = load_json(raw / (name + ".json"))
+        assert d["verified"] and len(d["samples"]) == samples
+        assert sum(r["bytes"] for r in d["samples"]) == d["bytes"]
+        assert len({r["id"] for r in d["samples"]}) == samples
+        equal(d[key], time)
+        assert 0 < max(s["ready_s"] for s in d["samples"]) <= d["read_s"]
+        return d
+
+    def completions(d):
+        return sorted(round(s["ready_s"] * 1000) for s in d["samples"])
+
+    (route,) = baseline(1)
+    links = load_json(raw / "route/train-host.json")["links"]
+    network = {l["src"] + "-" + l["dst"]: [l["mib_s"], l["latency_ms"]] for l in links}
+    waves = []
+    for j, row in enumerate(records(experiments / "01-trainer-routing/waves.csv")):
+        d = load_json(raw / f"route/wave-{j}-nearest.json")
+        assert d["strategy"] == "nearest" and len(d["samples"]) == 64
+        equal(d["wall_s"], row["baseline_time"])
+        equal(d["first_hop_s"] + d["read_s"], d["wall_s"])
+        equal(d["bytes"] * 2 / GIB, row["baseline_wire_gib"])
+        waves.append({"bytes": d["bytes"], "stage_s": d["first_hop_s"], "read_s": d["read_s"]})
+    assert len(waves) == 4
+    equal(sum(w["stage_s"] + w["read_s"] for w in waves), route["baseline_time"])
+    equal(sum(w["bytes"] * 2 for w in waves) / GIB, route["baseline_wire_gib"])
+    data = {"route": {"links_mib_s_ms": network, "free_gib": 12, "waves": waves}}
+    queue = []
+    for depth, row in enumerate(baseline(2), 5):
+        d = trial(f"main/age-{depth}", 256, row["baseline_time"])
+        assert d["counts"]["slow"] == int(row["baseline_old_remote"])
+        roster = load_json(raw / f"main/roster-{depth}-stratified.json")
+        assert roster["n_old_far"] == d["counts"]["slow"]
+        assert len(roster["near"]) == 768 and len(roster["far"]) == depth * 256 - 768
+        equal(sum(roster["used"]) / GIB, row["queue_gib"])
+        equal(roster["capacity"][0] / GIB, row["near_gib"])
+        last_local = max(s["ready_s"] for s in d["samples"] if s["site"] == "local")
+        assert last_local < min(s["ready_s"] for s in d["samples"] if s["site"] == "slow")
+        queue.append(
+            {
+                "batches": depth,
+                "queue_gib": float(row["queue_gib"]),
+                "local_slots": len(roster["near"]),
+                "local_gib": float(row["near_gib"]),
+                "slow": d["counts"]["slow"],
+                "read_s": d["read_s"],
+                "last_local_s": last_local,
+                "ready_ms": completions(d),
+            }
+        )
+    data["queue"] = queue
+    (memory,) = baseline(3)
+    d = trial("main/remote", 256, memory["baseline_read_s"])
+    assert d["counts"] == {"slow": 256}
+    # Confirm the saved objects are the same batch. Persistence ran in a
+    # separate shared-mount setup, so only the remote read is timed here.
+    persisted = load_json(raw / "main/persist.json")
+    assert {s["id"]: s["bytes"] for s in persisted["samples"]} == {
+        s["id"]: s["bytes"] for s in d["samples"]
+    }
+    assert sum(w["bytes"] for w in waves) == d["bytes"]
+    links = load_json(raw / "main/slow-host.json")["links"]
+    network = {l["src"] + "-" + l["dst"]: [l["mib_s"], l["latency_ms"]] for l in links}
+    data["memory"] = {
+        "bytes": d["bytes"],
+        "read_s": d["read_s"],
+        "slow_mib_s_ms": network["slow-train"],
+        "ready_ms": completions(d),
+    }
+    # Slow holds the original buffers throughout. Its pool limit in source.py
+    # applies across the whole run, unlike the per-trace Local and Fast quotas.
+    slow = load_json(raw / "main/slow-tail.json")
+    base = load_json(raw / "main/slow-base.json")
+    assert sum(s["bytes"] for s in base["samples"] + slow["samples"]) == slow["used"]
+    source = ast.parse((archive / "source.py").read_text())
+    (limit,) = [
+        stmt.value
+        for stmt in source.body
+        if isinstance(stmt, ast.Assign) and getattr(stmt.targets[0], "id", None) == "limit"
+    ]
+    pool_gib = ast.literal_eval(limit.value)["slow"]
+    assert 0 < slow["used"] < pool_gib * GIB
+    layouts = []
+    # The zero-padded file is the completed re-run on the replacement host.
+    pairs = [("096-96-k2", "96-96-k16"), ("106-86-k16", "106-86-k64")]
+    for (case, other), row in zip(pairs, baseline(5), strict=True):
+        a, b, _ = case.split("-")
+        d = trial("main/split-" + case, 256, row["baseline_time"], "e2e_s")
+        equal(d["read_s"], row["baseline_read_s"])
+        equal(d["by_site"]["slow"] / GIB, row["baseline_slow_gib"])
+        used = [d["by_site"][site] // 256 // MIB for site in ("local", "fast")]
+        assert all(
+            [s["by_site"][site] / MIB for site in ("local", "fast")] == used for s in d["samples"]
+        )
+        assert sum(used) == 160 and all(s["by_site"]["slow"] / MIB > 16 for s in d["samples"])
+        assert [int(a) - used[0], int(b) - used[1]] == [16, 16]
+        # Only compare the two measured runs for this quota pair. Export the
+        # faster run's per-site volumes and tail location, never its timings.
+        fast = trial("main/split-" + other, 256, row["optimized_time"], "e2e_s")
+        assert fast["e2e_s"] < d["e2e_s"]
+        assert {s["id"]: (s["bytes"], s["crc"]) for s in d["samples"]} == {
+            s["id"]: (s["bytes"], s["crc"]) for s in fast["samples"]
+        }
+        sites = ["local", "fast", "slow"]
+        assigned = [fast["by_site"].get(site, 0) for site in sites]
+        assert sum(assigned) == fast["bytes"]
+        equal(assigned[2] / GIB, row["optimized_slow_gib"])
+        # stage.py keeps all non-R3 fields in a single tail. Identify it
+        # from the frame counts and check the decision for every sample.
+        block = 160 * MIB // int(other.split("-k")[1])
+        tails = set()
+        for sample in fast["samples"]:
+            sizes = sample["by_site"]
+            assert sizes["local"] <= int(a) * MIB and sizes["fast"] <= int(b) * MIB
+            tail = sample["bytes"] - 160 * MIB
+            (site,) = [k for k in sites if sizes[k] - (sample["frames"][k] - 1) * block == tail]
+            tails.add(site)
+        (tail_site,) = tails
+        layouts.append(
+            {
+                "capacity_mib": [int(a), int(b)],
+                "resident_mib": used,
+                "slow_bytes": d["by_site"]["slow"],
+                "best_read_bytes": assigned,
+                "tail_site": tail_site,
+                "stage_s": d["plan_and_stage_s"],
+                "read_s": d["read_s"],
+                "total_s": d["e2e_s"],
+            }
+        )
+    data["space"] = {
+        "slow_free_bytes": pool_gib * GIB - slow["used"],
+        "links_mib_s_ms": network,
+        "cases": layouts,
+    }
+    return data
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit("Usage: python3 extract.py /path/to/01-new-experiments /path/to/06-simulation")
+    data = export(Path(sys.argv[1]), Path(sys.argv[2]))
+    (ROOT / "observations.json").write_text(json.dumps(data, indent=2) + "\n")

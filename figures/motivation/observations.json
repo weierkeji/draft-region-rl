@@ -971,5 +971,35 @@
         "total_s": 57.02274477854371
       }
     ]
-  }
+  },
+  "cp_reads": [
+    {
+      "cp": 4,
+      "codec": "raw",
+      "stored_bytes": 64950927360,
+      "read_bytes": 64950927360,
+      "regions": 4096
+    },
+    {
+      "cp": 4,
+      "codec": "zstd",
+      "stored_bytes": 17928431519,
+      "read_bytes": 71713726076,
+      "regions": 2048
+    },
+    {
+      "cp": 32,
+      "codec": "raw",
+      "stored_bytes": 64950927360,
+      "read_bytes": 64950927360,
+      "regions": 32768
+    },
+    {
+      "cp": 32,
+      "codec": "zstd",
+      "stored_bytes": 17928431519,
+      "read_bytes": 573709808608,
+      "regions": 16384
+    }
+  ]
 }

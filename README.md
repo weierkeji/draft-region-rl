@@ -36,7 +36,7 @@ it directly: `latexmk -pdf main` for a one-off build, or `latexmk
 | `main.tex` | document settings, title, abstract, chapter order and references |
 | `tex/*/main.tex` | chapter text and ordered subsection inputs |
 | `tex/*/*.tex` | subsection files with LaTeX Workshop root directives |
-| [Motivation figures](figures/motivation/README.md) | R³ storage projections, replay measurements and editable sources for Section 3.1 |
+| [Motivation figures](figures/motivation/README.md) | R³ staging, compression and context-parallel read measurements with editable plots for Sections 3.1 and 3.3 |
 | [Method figures](prime-rl-methods/prime-rl-r3-figures/README.md) | vector PDFs used in the modular draft, Draw.io pages, SVGs and generation scripts |
 | `prime-rl-methods/prime-rl-r3-png/` | high-resolution PNG exports of the 18 panels and the overview |
 | `paper.tex` | compatibility entry point for `main.tex` |

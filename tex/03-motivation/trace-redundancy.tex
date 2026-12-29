@@ -1,0 +1,68 @@
+% !TeX root = ../../main.tex
+\subsection{Redundancy in Rollout Trace Transfers}
+\label{sec:trace-redundancy}
+
+\begingroup
+\captionsetup[figure]{skip=4pt}
+\setlength{\intextsep}{7pt plus 2pt minus 2pt}
+\renewcommand{\thecontinuedfloat}{\alph{continuedfloat}}
+
+Compressing rollout traces can save bandwidth across regions and free up memory for queued batches.
+The total traffic depends on how workers arrange the trace and which parts each training process reads.
+
+Zstandard (Zstd) exploits repeated byte sequences.
+Consider an MoE layer that selects the same eight experts for two adjacent tokens.
+During R\textsuperscript{3} replay, the trainer looks up scores by expert ID~\cite{ma2026r3}, so the order of the IDs does not affect the lookup.
+The rollout worker records the IDs in score order, so a change in ranking can hide this repetition from Zstd.
+The worker also records all layers for one token before moving to the next.
+For Qwen3.6-35B-A3B~\cite{qwen2026qwen36}, each token has eight one-byte IDs at each of 40 routed layers.
+Successive records for the same layer thus start 320 bytes apart.
+
+To isolate the effect of byte order, we collected three batches of 128 ArXivMath responses each from this model.
+We compressed the same routing records in rollout order and in a layout that groups records by layer and lists each selection in ID order.
+We tested both layouts at Zstd levels 1 and 9 with identical frame boundaries and 16 compression threads.
+
+\begin{figure}[!htb]
+  \continuedfloat*
+  \centering
+  \includegraphics[width=\columnwidth]{figures/motivation/pdf/08-r3-compression.pdf}
+  \caption{R\textsuperscript{3} sizes for 384 responses. Arrows compare the original and reordered layouts at each Zstd level. The ratio is raw size divided by compressed size.}
+  \Description{For 6.253 GB of expert IDs, reordering reduces the aggregate payload from 6.093 to 4.814 GB at level 1 and from 5.779 to 4.211 GB at level 9. All three batches exhibit similar reductions.}
+  \label{fig:r3-layout-size}
+\end{figure}
+
+In rollout order, Zstd at level~1 compressed 6.253~GB of routing IDs to 6.093~GB (Figure~\ref{fig:r3-layout-size}).
+Raising the level to~9 reduced the payload by 5.2\% to 5.779~GB.
+Reordering at level~1 cut the same 6.093~GB by 21.0\% to 4.814~GB, raising the compression ratio from $1.03\times$ to $1.30\times$.
+In all three batches, changing the byte order saved more bytes than raising the compression level.
+
+A smaller trace can still generate more read traffic when several GPUs train on one long sequence.
+With context parallelism (CP), each training process, or \emph{rank}, handles a subset of the tokens.
+Suppose $N$ ranks split one sample and read independently.
+With raw routing IDs, each rank fetches only its rows, so the ranks together read the trace once.
+For compressed data, the smallest unit our reader can decode independently is a Zstd frame.
+If the entire sample's routing trace occupies one $B$-byte frame, each rank must read all $B$ bytes to extract its rows.
+The ranks then read $NB$ bytes in total, including $(N-1)B$ duplicate bytes.
+Whole-sample compression therefore reduces read volume only when the compression ratio exceeds $N$.
+
+To measure this effect, we replayed the 512 synthetic trajectories from Section~\ref{sec:replay-background} with four ranks (CP4) and 32 ranks (CP32).
+Each synthetic row contains eight consecutive expert IDs starting at a random offset, making these traces more compressible than the model outputs in Figure~\ref{fig:r3-layout-size}.
+We divided each sample into $2N$ equal token ranges and assigned each rank a pair of ranges from opposite ends.
+At CP4, for example, rank~0 uses ranges 0 and 7 and rank~1 uses ranges 1 and 6 (Figure~\ref{fig:cp-whole-reads}).
+Each of the four ranks discards three quarters of the rows it decodes.
+
+\begin{figure}[!htb]
+  \continuedfloat
+  \centering
+  \includegraphics[width=\columnwidth]{figures/motivation/pdf/09-cp-reads.pdf}
+  \caption{Independent reads of one frame per sample. The grid shows token ranges after decoding. Totals include local and remote reads across all ranks.}
+  \Description{At CP4 each rank keeps two of eight token ranges after reading the entire frame. A compressed batch of 16.70 GiB generates 66.79 GiB of reads at CP4 and 534.31 GiB at CP32. With raw range reads, both configurations fetch 60.49 GiB.}
+  \label{fig:cp-whole-reads}
+\end{figure}
+
+With uncompressed traces, aggregate reads totaled 60.49~GiB at both CP4 and CP32.
+Zstd reduced the stored volume to 16.70~GiB, a compression ratio of $3.62\times$.
+Even four reads of each frame outweighed this reduction, bringing aggregate reads to 66.79~GiB at CP4.
+At CP32, the ranks read 534.31~GiB, or $8.83\times$ the uncompressed volume, despite storing 72.4\% fewer bytes.
+
+\endgroup

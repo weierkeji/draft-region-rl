@@ -1,5 +1,6 @@
 """Draw the motivation figures using the paper's editable figure primitives."""
 
+import csv
 import json
 import os
 import sys
@@ -406,6 +407,128 @@ def space(data):
     end()
 
 
+def compression():
+    """Compare byte order at each fixed Zstd level on identical R³ inputs."""
+    with (ROOT / "data/same-input.csv").open() as f:
+        trials = list(csv.DictReader(f))
+    batches = {}
+    for row in trials:
+        assert row["workers"] == "16" and row["answers"] == "128"
+        raw = int(row["raw_B"])
+        batch = batches.setdefault(row["group"], {"raw": raw})
+        assert batch["raw"] == raw and raw % 320 == 0
+        key = (int(row["level"]), row["compression"])
+        assert key not in batch
+        batch[key] = int(row["wire_bytes"])
+    assert len(trials) == 12 and sorted(batches) == ["B", "C", "D"]
+    totals = {key: sum(b[key] for b in batches.values()) for key in batches["B"]}
+    raw = totals["raw"]
+    tokens = raw // 320
+    codecs = ("zstd", "zstd_layer_sorted")
+    panel(
+        "08-r3-compression",
+        "a",
+        "R³ compression by layout",
+        "3 × 128 responses",
+        "The same 384 Qwen3.6 responses are encoded at Zstd levels 1 and 9. "
+        "Bar lengths give aggregate decimal GB. Ratios divide raw by encoded bytes. "
+        "Each batch compares the original and reordered layouts at the same level.",
+        HEIGHT,
+    )
+    txt(6, 55, "Qwen3.6-35B-A3B", 18, True, K, "l")
+    for x, color, label in [(314, BLACK, "Original"), (500, R, "Reordered")]:
+        rect(x, 47, 25, 16, color, K, 1)
+        txt(x + 34, 55, label, 17, True, color, "l")
+    head(6, 84, "Zstd", "l")
+    head(272, 84, "Total size (GB)")
+    head(521, 84, "B/token")
+    head(632, 84, "Ratio")
+    for y, label in [(111, "Raw"), (157, "Level 1"), (220, "Level 9")]:
+        txt(6, y, label, 18, True, K, "l")
+    for y, key, fill in [
+        (111, "raw", LIGHT),
+        (143, (1, codecs[0]), BLACK),
+        (171, (1, codecs[1]), R),
+        (206, (9, codecs[0]), BLACK),
+        (234, (9, codecs[1]), R),
+    ]:
+        size = totals[key]
+        color = R if fill == R else K
+        bar(96, y, 352 * size / raw, 24, fill, f"{size / 1e9:.3f}", fill == LIGHT)
+        txt(521, y, f"{size / tokens:.1f}", 17, False, color)
+        txt(632, y, f"{raw / size:.2f}×", 18, True, color)
+    split(256)
+    head(6, 275, "Batch", "l")
+    head(121, 275, "Raw GB")
+    for x, level in [(175, 1), (432, 9)]:
+        head(x + 78, 275, f"Level {level} (GB)")
+        head(x + 208, 275, "Saved")
+    for i, (group, batch) in enumerate(sorted(batches.items())):
+        y = 305 + i * 32
+        txt(32, y, group, 18, True)
+        txt(121, y, f"{batch['raw'] / 1e9:.3f}", 17)
+        for x, level in [(175, 1), (432, 9)]:
+            original, reordered = [batch[level, codec] for codec in codecs]
+            txt(x + 78, y, f"{original / 1e9:.3f} → {reordered / 1e9:.3f}", 17)
+            txt(x + 208, y, f"{1 - reordered / original:.2%}", 17, True, R)
+    end()
+
+
+def cp_reads(rows, batch):
+    """Show token ownership after decode separately from encoded read volume."""
+    runs = {(row["cp"], row["codec"]): row for row in rows}
+    raw, raw32 = runs[4, "raw"], runs[32, "raw"]
+    z4, z32 = runs[4, "zstd"], runs[32, "zstd"]
+    assert raw["read_bytes"] == raw32["read_bytes"] == batch["r3_bytes"]
+    assert z4["stored_bytes"] == z32["stored_bytes"]
+    panel(
+        "09-cp-reads",
+        "b",
+        "Whole-sample reads",
+        f"{z32['read_bytes'] / GIB:.2f} GiB at CP32",
+        "Four ranks read the same Zstd frame independently. Each keeps two of "
+        "eight token ranges after decoding. Measured reads across all ranks "
+        "include both local and remote storage for 512 synthetic samples.",
+        HEIGHT,
+    )
+    txt(6, 55, "One sample at CP4", 18, True, K, "l")
+    for x, fill, label in [(280, BLACK, "Used rows"), (465, ROSE, "Discarded rows")]:
+        rect(x, 47, 24, 16, fill, K, 1)
+        txt(x + 33, 55, label, 17, True, K, "l")
+    rect(6, 83, 117, 102, LIGHT, K, 1.4)
+    txt(64, 107, "1 Zstd", 18, True)
+    txt(64, 131, "frame", 18, True)
+    txt(64, 161, "B bytes", 17, True, S)
+    for rank in range(4):
+        y = 83 + 34 * rank
+        arrow(123, 116 + rank * 12, 197, y, R, 2.3, False, 8)
+        txt(241, y, f"Rank {rank}", 17, True)
+        for j in range(8):
+            used = j in (rank, 7 - rank)
+            bar(289 + 48 * j, y, 48, 26, BLACK if used else ROSE, str(j), not used)
+    txt(6, 218, "4 reads × B bytes", 18, True, R, "l")
+    txt(674, 218, "Each rank keeps 2 of 8 token ranges", 17, True, S, "r")
+    split(237)
+    txt(6, 257, f"{batch['traces']} synthetic samples", 18, True, K, "l")
+    txt(674, 257, "Aggregate reads across ranks", 17, True, S, "r")
+    head(6, 284, "Format", "l")
+    head(193, 284, "Stored (GiB)")
+    head(386, 284, "Read (GiB)")
+    head(537, 284, "vs. stored")
+    head(636, 284, "vs. raw")
+    for i, (label, row) in enumerate([("Raw CP4/32", raw), ("Zstd CP4", z4), ("Zstd CP32", z32)]):
+        y = 311 + 30 * i
+        stored, read = row["stored_bytes"], row["read_bytes"]
+        color = K if i == 0 else R
+        txt(6, y, label, 17, True, K, "l")
+        txt(193, y, f"{stored / GIB:.2f}", 17)
+        bar(271, y, 125 * read / z32["read_bytes"], 21, BLACK if i == 0 else R)
+        txt(477, y, f"{read / GIB:.2f}", 17, True, color, "r")
+        txt(537, y, f"{read / stored:.0f}×", 17, True, color)
+        txt(636, y, f"{read / raw['read_bytes']:.2f}×", 17, True, color)
+    end()
+
+
 def export():
     d.OUT = ROOT
     for folder in ["svg", "pages", "png", "pdf"]:
@@ -416,6 +539,8 @@ def export():
     backlog(data["queue"])
     memory(data["memory"])
     space(data["space"])
+    compression()
+    cp_reads(data["cp_reads"], data["batches"][1])
     if d.warn:
         for issue in d.warn:
             print(issue)

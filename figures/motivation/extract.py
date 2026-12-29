@@ -1,4 +1,4 @@
-"""Export baseline observations and the site assignments for each capacity pair."""
+"""Export measured trace volumes, staging decisions and context-parallel reads."""
 
 import ast
 import csv
@@ -57,6 +57,50 @@ def replay_volumes(experiments, archive):
         {"traces": fixed_n, "tokens": fixed_tokens, "r3_bytes": fixed_size},
         {"traces": n, "tokens": tokens, "r3_bytes": size, "window_s": float(raw["window_s"])},
     ]
+
+
+def cp_reads(archive, batch):
+    """Independent readers of every sample, unlike the packed control in replay_volumes."""
+    rows = records(archive.parent / "01-results/tables/02-r3-e2e.csv")
+    evidence = archive.parent / "05-evidence/r3"
+    source = archive.parent / "03-code/prime-rl-sii/dev/setup/qwen36-r3-rdma"
+    plans = load_json(source / "uncut-results.json")
+    trials = []
+    for cp in (4, 32):
+        pair = plans[str(cp)]
+        assert pair["raw"]["plan_sha256"] == pair["zstd"]["plan_sha256"]
+        for codec in ("raw", "zstd"):
+            name = f"uncut-cp{cp}-{codec}"
+            (run,) = [r for r in rows if r["run"] == name and r["mode"] == "zigzag"]
+            log = load_json(evidence / name / "zigzag.json")
+            assert log["mode"] == "zigzag" and int(run["cp"]) == cp and run["codec"] == codec
+            assert int(run["tokens"]) == batch["tokens"]
+            assert int(run["samples"]) == int(run["storage_chunks"]) == batch["traces"]
+            assert int(run["chunking"]) == 1
+            # Each rank verifies two token ranges. Both occupy a single frame
+            # for a compressed sample, but raw storage permits two range reads.
+            checks = 2 * cp * batch["traces"]
+            assert int(run["verified"]) == log["verified"] == checks
+            requests = log["requests"]["regions"]
+            assert int(run["regions"]) == requests == (checks if codec == "raw" else checks // 2)
+            stored = int(run["stored_bytes"])
+            assert stored == pair[codec]["encoded_bytes"]
+            read = sum(log["read_bytes"].values())
+            equal(read / GIB, run["read_GiB"])
+            if codec == "raw":
+                assert read == stored == batch["r3_bytes"]
+            else:
+                assert read == cp * stored
+            trials.append(
+                {
+                    "cp": cp,
+                    "codec": codec,
+                    "stored_bytes": stored,
+                    "read_bytes": read,
+                    "regions": requests,
+                }
+            )
+    return trials
 
 
 def delivery(archive):
@@ -242,6 +286,7 @@ def export(experiments, archive):
         "links_mib_s_ms": network,
         "cases": layouts,
     }
+    data["cp_reads"] = cp_reads(archive, data["batches"][1])
     return data
 
 

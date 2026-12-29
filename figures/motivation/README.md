@@ -1,6 +1,8 @@
-# Motivation · R³ 暂存需求与传输实测
+# Motivation · R³ 暂存、压缩与传输实测
 
-[五页矢量 PDF](motivation.pdf) · [五页 Draw.io](motivation.drawio) · [单图 PDF](pdf/) · [SVG](svg/) · [三倍 PNG](png/) · [可编辑单图](pages/)
+[七页矢量 PDF](motivation.pdf) · [七页 Draw.io](motivation.drawio) · [单图 PDF](pdf/) · [SVG](svg/) · [三倍 PNG](png/) · [可编辑单图](pages/)
+
+前五页对应 §3.1 的暂存估算与四组回放。06、07 留给 §3.2 的场景图和吞吐图。最后两页对应 §3.3 的真实回答压缩实验与合成轨迹读取实验。
 
 ## 00　满长轨迹下的 R³ 积压估算
 
@@ -18,9 +20,9 @@
 
 历史实验 06 的 512 条变长轨迹共 202,971,648 个 token。对应的原始数据对照记录了 64,950,927,360 字节（60.49 GiB）。CP32 压缩基线的 150.00 GiB 包含不同 rank 的重复读取，不能用来估算常驻空间。
 
-## 实验设置
+## 01–05 实验设置
 
-三台 CPU 主机模拟四个角色，Local 与 Trainer 同机，Fast 和 Slow 各占一台。每条合成轨迹含 524,288 个 token，按 35A3B 的形状构造。跨机传输使用 Mooncake TCP。图中机房位置示意相对远近，距离不按比例绘制。链路带宽上限与单向时延为实验配置，耗时和吞吐来自实际传输与校验。各图计时范围不同，均不代表完整训练耗时。文件名沿用实验编号，合订版首页为估算图，后续四页按 (a) 至 (d) 排列。
+三台 CPU 主机模拟四个角色，Local 与 Trainer 同机，Fast 和 Slow 各占一台。每条合成轨迹含 524,288 个 token，按 35A3B 的形状构造。跨机传输使用 Mooncake TCP。图中机房位置示意相对远近，距离不按比例绘制。链路带宽上限与单向时延为实验配置，耗时和吞吐来自实际传输与校验。各图计时范围不同，均不代表完整训练耗时。文件名沿用实验编号。
 
 相同的 256 条轨迹在 12 s 窗口内发布。全部本地和三地分布两次实测，从发布开始到最后一次校验完成分别花费 26.91 s 和 136.62 s。独立 GPFS 写入测试中，四次各写 14.74 GiB，按负载字节数除以写入阶段墙钟时间得到 1,003–1,320 MiB/s。这一范围仅用来比较写入速率。
 
@@ -52,13 +54,29 @@ Slow 保存原始轨迹。图上方的 27.47 GiB 是其 205 GiB 源缓冲池扣�
 
 每行选用同一额度组合下两次配对测量中整批总耗时较短的一次。Local 和 Fast 各有 96 MiB 时，尾帧放在 Fast。两者分别有 106 和 86 MiB 时，尾帧放在 Local。蓝灰色和浅红色单元格分别给出平均每条轨迹的读取量与剩余额度，Slow 列只列读取量。“Best” 仅限该组实测的两种选择。
 
+## 08　同一批专家 ID 的排布影响压缩比
+
+[![三批 ArXivMath 回答在 Zstd 级别 1 和 9 下的压缩体积、每 token 字节数和压缩比](svg/08-r3-compression.svg)](pdf/08-r3-compression.pdf)
+
+Qwen3.6-35B-A3B 生成三批 ArXivMath 回答，每批 128 条。每个 token 在 40 个路由层各记录 8 个单字节专家 ID，合计 19,541,118 个 token、6,253,157,760 字节。每次对照使用相同的路由记录、帧边界和 16 个压缩线程。原始布局按 token 和分数顺序记录，重排布局按层组织并在每个 token 的每一层内按 ID 排列。重排保留选中的专家，训练端按 ID 取分数。
+
+[绘图数据](data/same-input.csv) 保留[原始实验记录](https://github.com/weierkeji/prime-rl-sii/blob/666a5ed9346e3e06340a9c6f5174ed94ba0dc4db/dev/setup/qwen36-r3-rdma/12tp2-r3-compression/same-input.csv)中 `workers=16` 的 12 行及前七列。图中 GB 按 10⁹ 字节计。压缩比用原始总字节数除以压缩后总字节数。表中每行按同一级别的原始布局计节省比例。所有合计和比值都在四舍五入之前计算。以级别 1 的原始布局为基准，只升到级别 9 减少 5.16%，只改变排布减少 20.99%。
+
+## 09　每条样本压成一帧时的重复读取
+
+[![四个 rank 各自保留的 token 区间，以及 CP4 和 CP32 的合计读取量](svg/09-cp-reads.svg)](pdf/09-cp-reads.pdf)
+
+回放 §3.1 的 512 条变长合成轨迹，每行从随机起点取 8 个连续专家 ID。图中 3.62 倍压缩比只适用于这组合成输入。每条轨迹划为 2N 个等长 token 区间，rank r 处理第 r 和第 2N−1−r 个区间，编号从 0 开始。CP4 的格子表示解码后的 token 区间。每个 rank 独立取回覆盖这两个区间的整帧，在 rank 内只取一次。512 帧共占 16.70 GiB，CP4 合计取回 2,048 帧、66.79 GiB，CP32 合计取回 16,384 帧、534.31 GiB。原始数据支持按区间读取，两组各读 60.49 GiB。
+
+提取脚本按 `01-results/tables/02-r3-e2e.csv` 的 `uncut-cp{4,32}-{raw,zstd}` 和 `mode=zigzag` 取数，用 `05-evidence/r3/<run>/zigzag.json` 的 `read_bytes`、请求区间数和校验数核对。读取量包括本机及远端存储返回的负载字节。每个 rank 都要处理每条样本的一部分才有 N 倍读取。历史实验 06 的 `routed` 采用拼接后连续划分，只有部分 rank 接触同一条样本，因此 CP32 合计为 150.00 GiB。
+
 ## 数据和复现
 
 [observations.json](observations.json) 保存基线读数、链路配置、逐条就绪时刻，以及实验 05 的放置位置与按站点统计的字节数。汇总值取自 `cross-region-rl/01-new-experiments` 的 01、02、03、05 四份 `results.csv` 与第一组的 `waves.csv`。历史实验通过同级 `02-previous-experiments/06-cp-r3/results.csv` 核对 CP32 对照，并从完整归档的 `01-results/tables/02-r3-e2e.csv` 和 `05-evidence/r3/uncut-cp32-raw/routed.json` 交叉验证原始字节数。三地发布与独立写盘数据分别来自 `06-simulation/tables/paced.csv` 与 `fast-gpfs.csv`。原始阶段时间、容量记录和校验事件来自 `cross-region-rl-full-archive/06-simulation/results` 中的对应实验，提取时核对两份记录。曲线的时间戳保留至毫秒，整批耗时取自实验计时器。样本完成时刻属于同一批内的观测。
 
 图件与[已有配图](../../prime-rl-methods/prime-rl-r3-figures/README.md)共用绘图代码和依赖，画布为 680 × 388，PNG 为 2040 × 1164。矢量 PDF、SVG 和 PNG 中的曲线逐条绘制。Draw.io 对不足一个绘图单位的密集点会自动简化，图 02、03 的可编辑曲线使用实际就绪时刻中的代表点，保留各段等待的起止位置。
 
-在本目录运行 `python3 build.py` 可用已提交的数据重建五张图。若两份实验归档均可用，可先执行以下命令重新核对并提取读数。
+在本目录运行 `python3 build.py` 可用已提交的 JSON 和 CSV 重建七张图。若两份实验归档均可用，可先执行以下命令重新核对并提取 JSON 中的读数。
 
 ```sh
 python3 extract.py /path/to/cross-region-rl/01-new-experiments /path/to/cross-region-rl-full-archive/06-simulation

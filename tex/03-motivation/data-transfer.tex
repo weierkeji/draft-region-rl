@@ -1,5 +1,5 @@
 % !TeX root = ../../main.tex
-\subsection{Returning Long Rollouts Across Regions}
+\subsection{Transporting Long Rollout Traces Across Regions}
 \label{sec:replay-background}
 
 % Let the four replay panels float separately while keeping Figure 3a--d.
@@ -91,7 +91,7 @@ In four separate 14.74~GiB tests, GPFS writes sustained 1,003--1,320~MiB/s, belo
 However, reading a full 44.38~GiB batch from Slow took 355.22~s (Figure~\ref{fig:remote-readback}).
 By avoiding that network read, GPFS can shorten the combined write and read time despite the extra work up front.
 
-The advantage of disk depends on the return link.
+At the same time, the advantage of disk depends on the return link.
 With eight readers fetching the same 85 traces, GPFS outpaced Fast's RAM (1,561 vs.\ 853~MiB/s) when the link to the trainer was capped at 1,024~MiB/s.
 At a 3,072~MiB/s cap, Fast's RAM outpaced GPFS (1,961 vs.\ 1,372~MiB/s), so keeping the traces at Fast could avoid the disk write and shorten the read.
 

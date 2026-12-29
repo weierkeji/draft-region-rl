@@ -36,10 +36,10 @@ GIB = 2**30
 HEIGHT = 388
 
 # Use green for the primary data, red for costly transfers and yellow for highlights.
-TEAL = "#00798B"
-GREEN = "#087849"
-RED = "#B32230"
-YELLOW = "#FFD447"
+TEAL = "#3D7580"
+GREEN = "#3B795F"
+RED = "#994449"
+YELLOW = "#E8CE84"
 
 
 def backlog_size(batch):

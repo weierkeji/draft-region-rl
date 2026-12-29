@@ -4,6 +4,7 @@ import csv
 import json
 import os
 import sys
+from math import log10
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -12,14 +13,11 @@ sys.path.insert(0, str(ROOT.parents[1] / "prime-rl-methods/prime-rl-r3-figures/s
 sys.dont_write_bytecode = True
 
 import diagram as d
-from dense import bar, head, marker, panel, split, tag
+from dense import bar, head, marker, tag
 from diagram import (
-    BLACK,
     LIGHT,
-    ROSE,
     K,
     L,
-    R,
     S,
     W,
     arrow,
@@ -37,70 +35,75 @@ MIB = 2**20
 GIB = 2**30
 HEIGHT = 388
 
+# Use green for the primary data, red for costly transfers and yellow for highlights.
+TEAL = "#00798B"
+GREEN = "#087849"
+RED = "#B32230"
+YELLOW = "#FFD447"
+
 
 def backlog_size(batch):
-    """One full batch per allowed version of lag, excluding the batch in use."""
-    # Model card and report references in the paper: qwen35a3b, qwen2026qwen35,
-    # kimik3. Only routed experts need a replay ID.
+    """Read both the queue cost and the one-batch time from the same model."""
+    # Routed layers, choices per token and bytes per expert ID from the model reports.
     models = [
-        ("Qwen3.5-35B", 40, 8, 1, LIGHT),
-        ("Qwen3.5-397B", 60, 10, 2, BLACK),
-        ("Kimi K3", 93 - 1, 16, 2, R),
+        ("Qwen3.5-35B", 40, 8, 1, GREEN),
+        ("Qwen3.5-397B", 60, 10, 2, YELLOW),
+        ("Kimi K3", 93 - 1, 16, 2, RED),
     ]
     assert batch["tokens"] == batch["traces"] * 524288 == 2**27
     sizes = [batch["tokens"] * layers * k * width for _, layers, k, width, _ in models]
     assert sizes[0] == batch["r3_bytes"]
     d.start(
         "00-r3-backlog",
-        "Raw R³ staging volume",
-        "Projected routing IDs for 256 full-length traces per queued batch. "
-        "The table gives the line-rate time for one batch, excluding other trace fields.",
+        "Projected R³ backlog",
+        "For each model the bars give raw routing IDs for staleness limits of "
+        "1, 5 and 15. The points show ideal one-batch transfer time on a log "
+        "scale. Each batch contains 256 full-length traces of 512K tokens.",
         HEIGHT,
         680,
     )
-    txt(6, 16, "Projected R³ backlog (GiB)", 21, True, K, "l")
-    txt(674, 16, "256 traces × 512K tokens", 19, True, R, "r")
-    rule(6, 34, 674, 34, K, 1.65)
-    for x, (name, *_, color) in zip((26, 265, 532), models, strict=True):
-        rect(x, 46, 24, 15, color, K, 1.2)
-        txt(x + 33, 54, name, 17, True, K, "l")
-    baseline = 212
-    scale = 130 / 6000
-    for tick in (0, 2000, 4000, 6000):
-        y = baseline - tick * scale
-        rule(70, y, 669, y, L, 1, True)
-        txt(61, y, f"{tick:,}", 16, False, S, "r")
-    line([(70, 75), (70, baseline), (669, baseline)], K, 1.3)
-    for center, lag in zip((170, 370, 570), (1, 5, 15), strict=True):
-        for offset, model, payload in zip((-59, 0, 59), models, sizes, strict=True):
-            gib = payload * lag / GIB
-            x = center + offset
-            h = gib * scale
-            rect(x - 22, baseline - h, 44, h, model[-1], K, 1)
-            tag(x, baseline - h - 12, f"{gib:,.0f}", 16, R if model[-1] == R else K)
-        txt(center, 232, f"Max staleness {lag}", 17, True)
-    split(250)
-    txt(6, 270, "One batch at line rate (s)", 18, True, K, "l")
-    txt(674, 270, "Routing IDs only", 17, True, S, "r")
+    head(6, 15, "R³ (GiB)", "l")
+    head(181, 15, "Max staleness")
+    head(327, 15, "256 × 512K")
+    head(438, 15, "Gbps")
+    head(674, 15, "One batch (s, log)", "r")
+    left, right = 189, 469
     rates = (1, 10, 30, 100)
-    head(6, 297, "Model", "l")
-    head(201, 297, "B/token")
-    for j, rate in enumerate(rates):
-        head(303 + 106 * j, 297, f"{rate} Gbps")
     for i, (model, payload) in enumerate(zip(models, sizes, strict=True)):
-        y = 322 + i * 26
-        c = R if model[-1] == R else K
-        txt(6, y, model[0], 17, True, c, "l")
-        txt(201, y, f"{payload // batch['tokens']:,}", 17, False, c)
+        name, layers, k, width, fill = model
+        color = K if fill == YELLOW else fill
+        y = 92 + 121 * i
+        txt(327, y - 25, name, 18, True, color)
+        txt(327, y + 1, f"{layers} × {k} × {width} B", 16, False, S)
+        txt(327, y + 27, f"{layers * k * width:,} B/token", 17, True, color)
+        rule(left, y - 47, left, y + 47, S, 1.35)
+        for lag, dy in zip((1, 5, 15), (-34, 0, 34), strict=True):
+            gib = payload * lag / GIB
+            w = 181 * gib / (15 * sizes[-1] / GIB)
+            rect(left - w, y + dy - 12.5, w, 25, fill, K if fill == YELLOW else d.N, 1)
+            if w > 66:
+                txt(left - w + 8, y + dy, f"{gib:,.0f}", 17, True, K if fill == YELLOW else W, "l")
+            else:
+                txt(left - w - 7, y + dy, f"{gib:,.0f}", 17, True, color, "r")
+            txt(211, y + dy, lag, 17, True, K)
+        pts = []
         for j, rate in enumerate(rates):
-            txt(303 + 106 * j, y, f"{8 * payload / (rate * 1e9):,.1f}", 17, True, c)
+            t = payload * 8 / (rate * 1e9)
+            cy = y - 39 + j * 26
+            x = right + 34 * log10(t)
+            txt(453, cy, rate, 16, True, S, "r")
+            txt(x + 10, cy, f"{t:,.1f}", 17, True, color, "l")
+            pts.append((x, cy))
+        line(pts, color, 2.1)
+        for x, cy in pts:
+            dot(x, cy, 5, fill, color, 1.25)
     end()
 
 
 def rack(x, y, fill):
     """Three editable server trays, centered at the site's position."""
-    edge = R if fill == ROSE else K
-    ink = W if fill == K else edge
+    edge = K
+    ink = W if fill in (TEAL, GREEN, K) else edge
     for dy in (-13, 0, 13):
         rect(x - 20, y + dy - 5.5, 40, 11, fill, edge, 1.3, rad=1.5)
         dot(x - 13, y + dy, 1.9, ink)
@@ -117,6 +120,7 @@ def disk(x, y):
 
 
 def route(data):
+    """Attach the measured cost of each hop to that edge of the site triangle."""
     waves = data["waves"]
     stage = sum(w["stage_s"] for w in waves)
     read = sum(w["read_s"] for w in waves)
@@ -124,85 +128,65 @@ def route(data):
     payload = sum(w["bytes"] for w in waves) / GIB
     free = data["free_gib"]
     links = data["links_mib_s_ms"]
-    panel(
+    d.start(
         "01-write-detour",
-        "a",
-        "The faster write adds a hop",
-        f"{total:.2f} s for 256 traces",
-        "Fast can write to both destinations. A first-hop-only decision sends the "
-        "batch to Slow. The trainer then reads it back over a 128 MiB/s link. "
-        "Only the solid two-hop path is timed here.",
+        "Write detour",
+        "Fast writes to Slow, which has a faster incoming link. The long read "
+        "to the trainer accounts for 92% of elapsed time. The dashed direct "
+        "link is available but unused. Only the two-hop path is timed.",
         HEIGHT,
+        680,
     )
-    arrow(104, 51, 136, 51, R, 2.7)
-    txt(144, 51, "Write-only baseline", 17, True, K, "l")
-    arrow(365, 51, 406, 51, S, 1.9, True)
-    txt(415, 51, "Direct link", 17, True, S, "l")
-    rack(44, 87, ROSE)
-    txt(44, 52, "Slow", 20, True)
-    txt(44, 120, "Staging", 17)
-    rack(272, 161, LIGHT)
-    txt(239, 158, "Fast", 20, True, K, "r")
-    txt(239, 180, "Producer", 17, False, K, "r")
-    rack(621, 122, K)
-    txt(621, 61, "Trainer", 20, True)
-    txt(621, 85, "Consumer", 17)
-    arrow(252, 148, 64, 87, R, 3, False, 10)
-    arrow(64, 74, 601, 122, R, 3, False, 10)
-    bw, delay = links["fast-slow"]
-    txt(98, 149, f"{bw:,} MiB/s", 18, True, R)
-    txt(198, 108, f"{delay} ms", 17, False)
+    # Fast–Slow is the shortest link. Slow is furthest from the trainer.
+    rack(51, 89, YELLOW)
+    rack(258, 304, GREEN)
+    rack(622, 149, K)
+    arrow(238, 291, 71, 102, GREEN, 3.1, False, 11)
+    arrow(71, 76, 602, 136, RED, 4.1, False, 13)
+    arrow(278, 304, 602, 162, TEAL, 2.25, True, 11)
+    txt(51, 21, "Slow", 21, True)
+    txt(6, 47, f"{free} GiB free", 17, True, S, "l")
+    txt(622, 83, "Trainer", 21, True)
+    txt(674, 108, f"{free} GiB free", 17, True, S, "r")
+    txt(258, 344, "Fast", 21, True)
+    txt(258, 369, "Producer", 17, True, S)
+    # Both labels on the slow link refer to the read stage.
     bw, delay = links["slow-train"]
-    txt(407, 76, f"{bw:,} MiB/s   /   {delay} ms", 18, True, R)
+    txt(370, 25, f"Read + CRC32   {read:.2f} s  ({read / total:.1%})", 20, True, RED)
+    txt(370, 56, f"{payload:.2f} GiB  ·  {bw} MiB/s  ·  {delay} ms", 18, True, K)
+    bw, delay = links["fast-slow"]
+    txt(6, 219, "Write + stage", 18, True, K, "l")
+    txt(6, 253, f"{stage:.2f} s", 21, True, GREEN, "l")
+    txt(6, 282, f"{bw:,} MiB/s · {delay} ms", 17, True, K, "l")
+    txt(6, 309, f"{payload:.2f} GiB", 17, True, S, "l")
     bw, delay = links["fast-train"]
-    arrow(292, 161, 601, 135, S, 2, True, 9)
-    txt(468, 176, f"Trainer RAM   /   {bw:,} MiB/s   /   {delay} ms", 17, True, S)
-    txt(6, 198, f"Slow and trainer each have {free} GiB free", 17, True, K, "l")
-    txt(674, 198, f"{payload / 4:.2f} GiB per wave", 17, True, S, "r")
-    split(216)
-    txt(6, 237, "4 waves × 64 traces", 18, True, K, "l")
-    txt(674, 237, f"{payload:.2f} GiB per hop   /   {2 * payload:.2f} GiB total", 17, True, R, "r")
-    w = 668 * stage / total
-    bar(6, 266, w, 26, BLACK)
-    bar(6 + w, 266, 668 - w, 26, R, f"Trainer read + CRC32    {read:.2f} s   ({read / total:.1%})")
-    rule(29, 279, 29, 288, K, 1.7)
-    txt(6, 301, f"Write and staging   {stage:.2f} s", 17, True, K, "l")
-    txt(674, 301, "Elapsed time per wave (s)", 17, True, S, "r")
-    for i, wave in enumerate(waves):
-        x = 6 + i * 170
-        txt(x, 330, f"W{i + 1}", 17, True, S, "l")
-        txt(x + 138, 330, f"{wave['stage_s'] + wave['read_s']:.2f}", 18, True, K, "r")
-        if i < 3:
-            rule(x + 151, 318, x + 151, 342)
-    split(350)
-    txt(340, 369, "Would writing to trainer RAM finish the batch sooner?", 18, True, R)
+    txt(552, 258, "Direct to trainer RAM", 18, True, TEAL)
+    txt(552, 286, f"{bw:,} MiB/s · {delay} ms", 17, True, S)
+    txt(327, 168, "Via Slow", 18, True, S)
+    txt(327, 198, f"{total:.2f} s", 26, True, RED)
+    txt(327, 227, f"{2 * payload:.2f} GiB", 18, True)
+    txt(330, 337, f"{len(waves)} waves × 64 traces", 18, True, K, "l")
+    txt(330, 365, f"{payload / len(waves):.2f} GiB per wave", 17, True, S, "l")
     end()
 
 
-def key(x, y, label, color, diamond=False):
-    rule(x, y, x + 38, y, color, 2.7)
-    if diamond:
-        marker(x + 19, y, color, 6)
-    else:
-        dot(x + 19, y, 5, color, W)
-    txt(x + 48, y, label, 17, True, color, "l")
-
-
-def axes(y_top, y_bottom, ticks, counts):
-    x0, x1 = 56, 649
+def axes(left, top, right, bottom, ticks, grid=(64, 128, 192, 256)):
+    """Shared axes for measured read progress. Labels follow observations."""
 
     def xy(t, n):
-        return (x0 + t * (x1 - x0) / ticks[-1], y_bottom - n * (y_bottom - y_top) / counts[-1])
+        return left + t * (right - left) / ticks[-1], bottom - n * (bottom - top) / 256
 
-    for n in counts:
+    for n in (0, 64, 128, 192, 256):
         _, y = xy(0, n)
-        rule(x0, y, x1, y, L, 1)
-        txt(x0 - 9, y, n, 16, False, S, "r")
+        rule(left - 5, y, left, y, S, 1.4)
+        if n in grid:
+            rule(left, y, right, y, L, 0.75, True)
+        txt(left - 10, y, n, 16, False, S, "r")
     for t in ticks:
-        x, _ = xy(t, 0)
-        rule(x, y_top, x, y_bottom, L, 1, True)
-        txt(x, y_bottom + 17, t, 16, False, S)
-    line([(x0, y_top), (x0, y_bottom), (x1, y_bottom)], K, 1.5)
+        x, y = xy(t, 0)
+        rule(x, y, x, y + 5, S, 1.3)
+        txt(x, y + 18, t, 16, False, S)
+    line([(left, top), (left, bottom), (right, bottom)], K, 1.6)
     return xy
 
 
@@ -247,163 +231,178 @@ def cdf(xy, rec, color, diamond=False, ratios=(0.75, 1)):
 
 
 def backlog(rows):
-    panel(
+    d.start(
         "02-queue-depth",
-        "b",
-        "The next batch spans two sites",
-        f"{rows[0]['local_slots']} local slots",
-        "Local memory can hold three batches. With placement proportional to site "
-        "capacity, 102 or 128 of the next 256 samples reside on Slow. Each step "
-        "marks a verified sample in that batch.",
+        "Time to verify the next batch",
+        "Every step is a verified sample. With five batches queued, 154 are "
+        "local and 102 reside on Slow. With six queued, 128 reside at each site. "
+        "The intervals from the last local verification to completion are marked.",
         HEIGHT,
+        680,
     )
-    txt(6, 54, "Capacity-based placement", 18, True, K, "l")
+    txt(6, 14, "Verified traces", 18, True, K, "l")
     txt(
         674,
-        54,
-        f"{rows[0]['local_gib']:.1f} GiB local   /   256 traces per batch",
+        14,
+        f"Local RAM   {rows[0]['local_gib']:.1f} GiB · {rows[0]['local_slots']} slots",
         17,
         True,
         S,
         "r",
     )
-    for x, s in [(6, "Batches"), (164, "Queue (GiB)"), (381, "Next batch"), (672, "Read + verify")]:
-        head(x, 88, s, "l" if x == 6 else ("r" if x == 672 else "m"))
+    xy = axes(49, 63, 654, 328, [0, 30, 60, 90, 120, 150, 180], (128, 192, 256))
+    txt(351, 374, "Time to read the next batch (s)", 17, True, S)
     for i, r in enumerate(rows):
-        y = 120 + 38 * i
-        txt(43, y, r["batches"], 19, True)
-        txt(164, y, f"{r['queue_gib']:.2f}", 18)
-        near = 256 - r["slow"]
-        w = near / 256 * 276
-        bar(246, y, w, 29, LIGHT, f"{near} local", True)
-        bar(246 + w, y, 276 - w, 29, R, f"{r['slow']} slow")
-        txt(670, y, f"{r['read_s']:.2f} s", 19, True, R if i else K, "r")
-    split(185)
-    txt(6, 205, "Verified samples", 18, True, K, "l")
-    key(326, 205, "5 batches", K)
-    key(513, 205, "6 batches", R, True)
-    xy = axes(232, 331, [0, 30, 60, 90, 120, 150, 180], [0, 64, 128, 192, 256])
-    for i, r in enumerate(rows):
-        color = R if i else K
-        cdf(xy, r, color, bool(i))
-        x, y = xy(r["last_local_s"], 256 - r["slow"])
+        color = RED if i else GREEN
+        count = len(r["ready_ms"]) - r["slow"]
+        cdf(xy, r, color, bool(i), (1,))
+        x, y = xy(r["last_local_s"], count)
+        u, v = xy(r["read_s"], 256)
+        if i:
+            line([(x, y), (x + 22, y + 28), (x + 39, y + 28)], color, 1.55)
+            marker(x, y, color, 8)
+            marker(x, y, YELLOW, 5.5)
+            txt(x + 46, y + 28, f"{count} local in {r['last_local_s']:.2f} s", 17, True, K, "l")
+            line([(u, v + 8), (u, v + 47), (u - 16, v + 47)], color, 1.6)
+            txt(u - 22, v + 47, f"{r['read_s']:.2f} s", 18, True, color, "r")
+        else:
+            line([(x, y), (x, y - 69), (x + 15, y - 69)], color, 1.55)
+            dot(x, y, 5.5, YELLOW, color, 1.75)
+            txt(x + 22, y - 69, f"{count} local in {r['last_local_s']:.2f} s", 17, True, K, "l")
+            txt(u, v - 20, f"{r['read_s']:.2f} s", 18, True, color)
+        # Place the queue and its remote share at a measured point on the curve.
+        j = 216 if i else 208
+        x, y = xy(r["ready_ms"][j - 1] / 1000, j)
+        tx, ty = (396, 185) if i else (241, 54)
+        line([(x, y), (x, ty + (-16 if i else 17))], color, 1.55)
         if i:
             marker(x, y, color, 5.5)
         else:
             dot(x, y, 5, color, W)
-        tag(209 + i * 286, 306, f"{256 - r['slow']} local by {r['last_local_s']:.2f} s", 17, color)
-    txt(340, 373, "Elapsed time since the next batch read began (s)", 17, True, S)
+        tag(tx, ty, f"{r['batches']} batches · {r['queue_gib']:.2f} GiB", 18, color)
+        # Drop lines tie each measured waiting span to the completion time.
+        by = 300 if i else 259
+        rule(u, v + 6 if not i else v + 57, u, by + 4, color, 1, True)
+        left = xy(r["last_local_s"], count)[0]
+        rule(left, by - 5, left, by + 5, color, 1.6)
+        arrow(left, by, u, by, color, 1.5, False, 8)
+        wait = r["read_s"] - r["last_local_s"]
+        tag(
+            (left + u) / 2,
+            by,
+            f"{r['slow']} on Slow    +{wait:.2f} s   ({wait / r['read_s']:.1%})",
+            17,
+            color,
+        )
     end()
 
 
 def memory(r):
     read = r["read_s"]
     bw, ms = r["slow_mib_s_ms"]
-    panel(
+    n = len(r["ready_ms"])
+    d.start(
         "03-remote-readback",
-        "c",
-        "Readback over a slow link",
-        f"{read:.2f} s for 256 traces",
-        "The trainer is the only site with access to GPFS in this schematic. "
-        "The measured path reads all traces from Slow RAM and verifies CRC32. "
-        "The timer excludes persistence and all GPFS operations.",
+        "Remote readback from Slow RAM",
+        "The staircase follows the measured read from Slow RAM to the trainer. "
+        "Each step marks one CRC32 verification. Only the trainer has access "
+        "to the illustrated GPFS copy. GPFS operations are outside this timer.",
         HEIGHT,
+        680,
     )
-    txt(6, 54, f"256 traces   /   {r['bytes'] / GIB:.2f} GiB", 18, True, K, "l")
-    txt(674, 54, "Local memory full", 18, True, R, "r")
-    rack(99, 149, LIGHT)
-    txt(44, 139, "Slow", 20, True)
-    txt(44, 161, "RAM", 17)
-    rack(501, 93, K)
-    txt(533, 83, "Trainer", 20, True, K, "l")
-    txt(533, 105, "Consumer", 17, False, K, "l")
-    arrow(119, 136, 481, 93, R, 3, False, 10)
-    txt(277, 84, f"Link cap   {bw} MiB/s   /   {ms} ms", 18, True, R)
-    txt(298, 146, f"Read + CRC32   {r['bytes'] / MIB / read:.2f} MiB/s", 17, True)
-    rule(493, 111.5, 472, 153, S, 1.8, True)
-    disk(469, 174)
-    txt(498, 160, "Trainer-only GPFS", 17, True, K, "l")
-    txt(498, 182, "256 saved objects", 17, False, S, "l")
-    split(204)
-    txt(6, 224, "Traces verified", 18, True, K, "l")
-    txt(674, 224, f"First trace after {r['ready_ms'][0] / 1000:.2f} s", 17, True, S, "r")
-    xy = axes(248, 332, [0, 60, 120, 180, 240, 300, 360], [0, 64, 128, 192, 256])
-    cdf(xy, r, R, True, (0.25, 0.5, 0.75, 1))
-    for n in (64, 128, 192, 256):
-        t = r["ready_ms"][n - 1] / 1000
-        x, y = xy(t, n)
-        tag(x - 51, y + (-16 if n <= 192 else 31), f"{t:.2f} s", 16, K)
-    txt(340, 373, "Elapsed time since remote read began (s)", 17, True, S)
+    txt(6, 14, "Verified traces", 18, True, K, "l")
+    xy = axes(48, 72, 628, 328, [0, 60, 120, 180, 240, 300, 360])
+    txt(340, 374, "Remote read and CRC32 verification (s)", 17, True, S)
+    cdf(xy, r, GREEN, True, (1 / n, 0.25, 0.5, 0.75, 1))
+    rack(100, 199, YELLOW)
+    txt(131, 186, "Slow RAM", 19, True, K, "l")
+    txt(131, 213, f"{r['bytes'] / GIB:.2f} GiB", 17, True, S, "l")
+    x, y = xy(r["ready_ms"][0] / 1000, 1)
+    line([(100, 218), (x, 260), (x, y - 7)], S, 1.6, True)
+    txt(174, 313, f"1st · {r['ready_ms'][0] / 1000:.2f} s", 16, True, GREEN)
+    txt(88, 52, f"Link cap   {bw} MiB/s · {ms} ms", 18, True, RED, "l")
+    txt(88, 97, f"{r['bytes'] / MIB / read:.2f} MiB/s", 22, True, GREEN, "l")
+    txt(88, 121, "Measured read rate", 16, True, S, "l")
+    # The rack terminates the observed trace. Only this rack has a disk link.
+    u, v = xy(read, n)
+    rack(u, 25, K)
+    rule(u, 44, u, v - 5, GREEN, 2)
+    txt(u - 34, 14, "Trainer · RAM full", 19, True, K, "r")
+    txt(u - 34, 42, f"{read:.2f} s", 20, True, RED, "r")
+    line([(u + 20, 25), (665, 25), (665, 286), (621, 286)], S, 1.65, False, True)
+    disk(600, 286)
+    txt(564, 283, "Trainer-only GPFS", 18, True, GREEN, "r")
+    txt(564, 307, f"{n} saved objects", 17, False, S, "r")
+    for count in (64, 128, 192):
+        t = r["ready_ms"][count - 1] / 1000
+        x, y = xy(t, count)
+        tag(x + 54, y + 22, f"{t:.2f} s", 17, GREEN)
     end()
 
 
 def space(data):
+    """Two quota pairs on the actual memory pools and the baseline on its link."""
     rows = data["cases"]
     extra = rows[0]["slow_bytes"] / MIB / 256
+    gaps = {
+        cap - used
+        for case in rows
+        for cap, used in zip(case["capacity_mib"], case["resident_mib"], strict=True)
+    }
+    (gap,) = gaps
+    assert gap < extra and all(row["slow_bytes"] == rows[0]["slow_bytes"] for row in rows)
     links = data["links_mib_s_ms"]
-    panel(
+    d.start(
         "05-stranded-space",
-        "d",
         "Fragmented free space",
-        f"{160 + extra:.2f} MiB per trace",
-        "Slow holds each original trace. Local and Fast have per-trace quotas. "
-        "Each baseline leaves 16 MiB in both pools and reads the tail from Slow. "
-        "The table shows the faster measured assignment in each pair, averaged "
-        "over 256 traces. Local and the trainer share a host.",
+        "Slow supplies the original traces. The central path is the baseline. "
+        "The bars at Fast and Local show the faster measured placement in each "
+        "pair. Their first rows belong together, as do their second rows. "
+        "Yellow marks the tail, green the routing IDs and white the remaining quota.",
         HEIGHT,
+        680,
     )
-    rack(44, 129, ROSE)
-    txt(44, 73, "Slow", 20, True)
-    txt(44, 95, "Source", 17)
-    txt(6, 165, f"{data['slow_free_bytes'] / GIB:.2f} GiB free", 16, True, S, "l")
-    rack(279, 65, LIGHT)
-    txt(310, 56, "Fast", 20, True, K, "l")
-    rack(616, 103, K)
-    txt(616, 62, "Trainer", 20, True)
-    rack(421, 172, LIGHT)
-    txt(450, 177, "Local", 19, True, K, "l")
-    for src, dst, link, x, y in [
-        ((64, 116), (259, 65), "slow-fast", 156, 51),
-        ((299, 78), (596, 90), "fast-train", 470, 59),
-        ((64, 142), (401, 172), "slow-local", 264, 179),
-        ((441, 159), (596, 116), "local-train", 601, 152),
-        ((64, 129), (596, 103), "slow-train", 298, 117),
+    rack(45, 192, YELLOW)
+    rack(247, 94, GREEN)
+    rack(403, 290, TEAL)
+    rack(624, 180, K)
+    txt(45, 154, "Slow", 20, True)
+    txt(278, 92, "Fast", 20, True, K, "l")
+    txt(372, 293, "Local", 20, True, K, "r")
+    txt(628, 142, "Trainer", 20, True)
+    txt(6, 235, f"{data['slow_free_bytes'] / GIB:.2f} GiB free", 16, True, K, "l")
+    for src, dst, key, x, y in [
+        ((65, 179), (227, 107), "slow-fast", 108, 85),
+        ((267, 107), (604, 167), "fast-train", 483, 97),
+        ((65, 205), (383, 277), "slow-local", 206, 277),
+        ((423, 277), (604, 193), "local-train", 581, 268),
     ]:
-        direct = link == "slow-train"
-        bw, ms = links[link]
-        color = R if direct else S
-        arrow(*src, *dst, color, 2.8 if direct else 1.9, False, 9)
-        if link == "local-train":
-            txt(x, y, f"{bw:,} MiB/s", 16, True, color)
-            txt(x, y + 24, f"{ms} ms", 16, True, color)
-        else:
-            tag(x, y, f"{bw:,} MiB/s · {ms} ms", 16, color)
-    split(196)
-    txt(6, 216, f"Baseline    16 MiB free per pool < {extra:.2f} MiB tail", 17, True, K, "l")
-    txt(674, 216, f"{rows[0]['slow_bytes'] / GIB:.2f} GiB from Slow", 17, True, R, "r")
-    split(235)
-    txt(6, 256, "Best in each pair   /   MiB per trace", 18, True, K, "l")
-    for x, label, color in [(439, "Read", LIGHT), (563, "Free", ROSE)]:
-        rect(x, 247, 23, 18, color, K, 1)
-        txt(x + 31, 256, label, 17, True, S, "l")
-    for x, label in [
-        (65, "Local + Fast"),
-        (175, "Tail site"),
-        (306, "Local"),
-        (478, "Fast"),
-        (629, "Slow"),
-    ]:
-        head(x, 284, label)
-    for i, row in enumerate(rows):
-        y = 318 + 42 * i
-        a, b = row["capacity_mib"]
-        txt(65, y, f"{a} + {b}", 18, True)
-        txt(175, y, row["tail_site"].title(), 18, True, R)
-        local, fast, slow = [v / MIB / 256 for v in row["best_read_bytes"]]
-        for x, read, cap in [(228, local, a), (404, fast, b)]:
-            bar(x, y, 86, 30, LIGHT, f"{read:.2f}", True)
-            bar(x + 86, y, 72, 30, ROSE, f"{cap - read:.2f}", True)
-        txt(629, y, f"{slow:.2f}", 18, True, R if slow else K)
+        bw, delay = links[key]
+        arrow(*src, *dst, S, 2, False, 9)
+        txt(x, y, f"{bw:,} MiB/s", 17, True, S)
+        txt(x, y + 22, f"{delay} ms", 16, False, S)
+    bw, delay = links["slow-train"]
+    arrow(65, 192, 604, 180, RED, 3, False, 10)
+    label = f"Baseline   {bw:,} MiB/s · {delay} ms"
+    tag(333, 187, label, 17, RED)
+    txt(321, 155, f"{gap:g} MiB free < {extra:.2f} MiB tail", 18, True)
+    txt(333, 217, f"{rows[0]['slow_bytes'] / GIB:.2f} GiB from Slow", 18, True, RED)
+    # Both pools use one length scale. The tail is part of the read.
+    for site, x, y in [("Fast", 151, 17), ("Local", 151, 337)]:
+        index = int(site == "Fast")
+        for i, row in enumerate(rows):
+            cap = row["capacity_mib"][index]
+            used = row["best_read_bytes"][index] / MIB / 256
+            tail = extra if row["tail_site"] == site.lower() else 0
+            r3 = used - tail
+            scale = 3.65
+            cy = y + 34 * i
+            txt(x - 10, cy, f"{cap} MiB", 17, True, K, "r")
+            bar(x, cy, scale * r3, 27, GREEN, f"{r3:g} MiB R³")
+            if tail:
+                bar(x + scale * r3, cy, scale * tail, 27, YELLOW, f"{tail:.2f}", True)
+            bar(x + scale * used, cy, scale * (cap - used), 27, W)
+            txt(x + scale * cap + 10, cy, f"{cap - used:.2f} free", 17, True, GREEN, "l")
     end()
 
 
@@ -425,107 +424,125 @@ def compression():
     raw = totals["raw"]
     tokens = raw // 320
     codecs = ("zstd", "zstd_layer_sorted")
-    panel(
+    d.start(
         "08-r3-compression",
-        "a",
         "R³ compression by layout",
-        "3 × 128 responses",
-        "The same 384 Qwen3.6 responses are encoded at Zstd levels 1 and 9. "
-        "Bar lengths give aggregate decimal GB. Ratios divide raw by encoded bytes. "
-        "Each batch compares the original and reordered layouts at the same level.",
+        "Each bar stacks the same Qwen3.6 batches B, C and D. Each segment "
+        "shows GB for 128 responses. Yellow marks the bytes saved within "
+        "one Zstd level. Labels at the ends give totals and compression ratios.",
         HEIGHT,
+        680,
     )
-    txt(6, 55, "Qwen3.6-35B-A3B", 18, True, K, "l")
-    for x, color, label in [(314, BLACK, "Original"), (500, R, "Reordered")]:
-        rect(x, 47, 25, 16, color, K, 1)
-        txt(x + 34, 55, label, 17, True, color, "l")
-    head(6, 84, "Zstd", "l")
-    head(272, 84, "Total size (GB)")
-    head(521, 84, "B/token")
-    head(632, 84, "Ratio")
-    for y, label in [(111, "Raw"), (157, "Level 1"), (220, "Level 9")]:
-        txt(6, y, label, 18, True, K, "l")
-    for y, key, fill in [
-        (111, "raw", LIGHT),
-        (143, (1, codecs[0]), BLACK),
-        (171, (1, codecs[1]), R),
-        (206, (9, codecs[0]), BLACK),
-        (234, (9, codecs[1]), R),
+    left, width = 110, 377
+    scale = width / raw
+    txt(6, 15, "Qwen3.6-35B-A3B", 18, True, K, "l")
+    txt(674, 15, "3 batches × 128 responses", 17, True, S, "r")
+    for y, key, color in [
+        (66, "raw", LIGHT),
+        (144, (1, codecs[0]), RED),
+        (208, (1, codecs[1]), GREEN),
+        (289, (9, codecs[0]), RED),
+        (353, (9, codecs[1]), GREEN),
     ]:
-        size = totals[key]
-        color = R if fill == R else K
-        bar(96, y, 352 * size / raw, 24, fill, f"{size / 1e9:.3f}", fill == LIGHT)
-        txt(521, y, f"{size / tokens:.1f}", 17, False, color)
-        txt(632, y, f"{raw / size:.2f}×", 18, True, color)
-    split(256)
-    head(6, 275, "Batch", "l")
-    head(121, 275, "Raw GB")
-    for x, level in [(175, 1), (432, 9)]:
-        head(x + 78, 275, f"Level {level} (GB)")
-        head(x + 208, 275, "Saved")
-    for i, (group, batch) in enumerate(sorted(batches.items())):
-        y = 305 + i * 32
-        txt(32, y, group, 18, True)
-        txt(121, y, f"{batch['raw'] / 1e9:.3f}", 17)
-        for x, level in [(175, 1), (432, 9)]:
-            original, reordered = [batch[level, codec] for codec in codecs]
-            txt(x + 78, y, f"{original / 1e9:.3f} → {reordered / 1e9:.3f}", 17)
-            txt(x + 208, y, f"{1 - reordered / original:.2%}", 17, True, R)
+        is_raw = key == "raw"
+        ink = K if is_raw else color
+        if is_raw:
+            txt(6, y, "Raw IDs", 18, True, K, "l")
+        else:
+            txt(6, y - 11, f"Zstd {key[0]}", 17, True, ink, "l")
+            txt(6, y + 11, "Original" if key[1] == codecs[0] else "Reordered", 16, False, ink, "l")
+        x = left
+        for group in sorted(batches):
+            batch = batches[group]
+            value = batch[key]
+            width_g = value * scale
+            fg = K if is_raw else W
+            rect(x, y - 24, width_g, 48, color, K if is_raw else W, 1.3)
+            label = f"{value / 1e9:.3f}"
+            txt(x + width_g / 2, y, label, 17, True, fg)
+            x += width_g
+        tot = totals[key]
+        if not is_raw and key[1] == codecs[1]:
+            original = totals[key[0], codecs[0]]
+            saving = (original - tot) * scale
+            rect(x, y - 24, saving, 48, YELLOW, W, 1.3)
+            txt(x + saving / 2, y, f"−{1 - tot / original:.1%}", 16, True)
+            x += saving
+        ratio = "" if is_raw else f"  ·  {raw / tot:.2f}×"
+        txt(x + 10, y - 11, f"{tot / 1e9:.3f} GB{ratio}", 17, True, ink, "l")
+        txt(x + 10, y + 12, f"{tot / tokens:.1f} B/token", 16, False, S, "l")
     end()
 
 
 def cp_reads(rows, batch):
-    """Show token ownership after decode separately from encoded read volume."""
-    runs = {(row["cp"], row["codec"]): row for row in rows}
-    raw, raw32 = runs[4, "raw"], runs[32, "raw"]
+    """Every painted row is one independent reader of the same sample."""
+    runs = {(r["cp"], r["codec"]): r for r in rows}
+    raw, other = runs[4, "raw"], runs[32, "raw"]
     z4, z32 = runs[4, "zstd"], runs[32, "zstd"]
-    assert raw["read_bytes"] == raw32["read_bytes"] == batch["r3_bytes"]
+    assert raw["read_bytes"] == other["read_bytes"] == batch["r3_bytes"]
     assert z4["stored_bytes"] == z32["stored_bytes"]
-    panel(
+    d.start(
         "09-cp-reads",
-        "b",
         "Whole-sample reads",
-        f"{z32['read_bytes'] / GIB:.2f} GiB at CP32",
-        "Four ranks read the same Zstd frame independently. Each keeps two of "
-        "eight token ranges after decoding. Measured reads across all ranks "
-        "include both local and remote storage for 512 synthetic samples.",
+        "Branches follow raw range reads or one Zstd frame per sample. Every row "
+        "is one rank, with two dark token ranges kept after decoding. Each of "
+        "512 samples is read in full four or 32 times. Totals count all ranks.",
         HEIGHT,
+        680,
     )
-    txt(6, 55, "One sample at CP4", 18, True, K, "l")
-    for x, fill, label in [(280, BLACK, "Used rows"), (465, ROSE, "Discarded rows")]:
-        rect(x, 47, 24, 16, fill, K, 1)
-        txt(x + 33, 55, label, 17, True, K, "l")
-    rect(6, 83, 117, 102, LIGHT, K, 1.4)
-    txt(64, 107, "1 Zstd", 18, True)
-    txt(64, 131, "frame", 18, True)
-    txt(64, 161, "B bytes", 17, True, S)
-    for rank in range(4):
-        y = 83 + 34 * rank
-        arrow(123, 116 + rank * 12, 197, y, R, 2.3, False, 8)
-        txt(241, y, f"Rank {rank}", 17, True)
-        for j in range(8):
-            used = j in (rank, 7 - rank)
-            bar(289 + 48 * j, y, 48, 26, BLACK if used else ROSE, str(j), not used)
-    txt(6, 218, "4 reads × B bytes", 18, True, R, "l")
-    txt(674, 218, "Each rank keeps 2 of 8 token ranges", 17, True, S, "r")
-    split(237)
-    txt(6, 257, f"{batch['traces']} synthetic samples", 18, True, K, "l")
-    txt(674, 257, "Aggregate reads across ranks", 17, True, S, "r")
-    head(6, 284, "Format", "l")
-    head(193, 284, "Stored (GiB)")
-    head(386, 284, "Read (GiB)")
-    head(537, 284, "vs. stored")
-    head(636, 284, "vs. raw")
-    for i, (label, row) in enumerate([("Raw CP4/32", raw), ("Zstd CP4", z4), ("Zstd CP32", z32)]):
-        y = 311 + 30 * i
-        stored, read = row["stored_bytes"], row["read_bytes"]
-        color = K if i == 0 else R
-        txt(6, y, label, 17, True, K, "l")
-        txt(193, y, f"{stored / GIB:.2f}", 17)
-        bar(271, y, 125 * read / z32["read_bytes"], 21, BLACK if i == 0 else R)
-        txt(477, y, f"{read / GIB:.2f}", 17, True, color, "r")
-        txt(537, y, f"{read / stored:.0f}×", 17, True, color)
-        txt(636, y, f"{read / raw['read_bytes']:.2f}×", 17, True, color)
+    txt(78, 15, "Raw R³", 18, True)
+    txt(78, 41, f"{raw['stored_bytes'] / GIB:.2f} GiB", 19, True)
+    arrow(148, 33, 535, 33, K, 2.35, False, 9)
+    txt(342, 13, f"{batch['traces']} samples · CP4 or CP32", 17, True)
+    txt(342, 49, "Only the assigned ranges", 16, True, S)
+    txt(607, 15, f"{raw['read_bytes'] / GIB:.2f} GiB", 19, True)
+    txt(607, 41, "1× raw", 17, True, S)
+    arrow(78, 58, 78, 147, S, 2.1, False, 9)
+    tag(78, 100, f"Zstd  {raw['stored_bytes'] / z4['stored_bytes']:.2f}×", 17, S)
+    txt(78, 169, f"{z4['stored_bytes'] / GIB:.2f} GiB", 19, True, GREEN)
+    txt(78, 196, "1 frame per", 17, True, S)
+    txt(78, 218, "sample", 17, True, S)
+    for index, (label, color) in enumerate([("Kept", GREEN), ("Discarded", YELLOW)]):
+        y = 315 + index * 31
+        rect(7, y - 9, 23, 18, color, K, 1)
+        txt(39, y, label, 16, True, K, "l")
+    for r, y0 in [(z4, 104), (z32, 265)]:
+        cp = r["cp"]
+        x0, width, height = 235, 260, 114
+        pitch = height / cp
+        cell = width / (2 * cp)
+        mid = y0 + height / 2
+        arrow(146, 184 if cp == 4 else 209, 187, mid, GREEN, 2.1, False, 8)
+        txt(226, y0 - 18, "Rank", 16, True, S, "r")
+        txt(365, y0 - 18, f"CP{cp}   ·   2 of {2 * cp} ranges", 17, True)
+        for rank in range(cp):
+            y = y0 + (rank + 0.5) * pitch
+            if cp == 4 or rank in (0, 15, 31):
+                txt(x0 - 9, y, rank, 16, True, K, "r")
+            if cp == 4:
+                for part in range(2 * cp):
+                    keep = part in (rank, 2 * cp - 1 - rank)
+                    bar(
+                        x0 + cell * part,
+                        y,
+                        cell,
+                        pitch - 4,
+                        GREEN if keep else YELLOW,
+                        str(part),
+                        not keep,
+                    )
+            else:
+                top = y0 + pitch * rank
+                rect(x0, top, width, pitch - 0.55, YELLOW, d.N)
+                rect(x0 + cell * rank, top, cell, pitch, GREEN, d.N)
+                rect(x0 + width - cell * (rank + 1), top, cell, pitch, GREEN, d.N)
+        if cp == 32:
+            rect(x0, y0, width, height, d.N, S, 1)
+        line([(501, y0 + 2), (508, y0 + 2), (508, y0 + height - 2), (501, y0 + height - 2)], S, 1.4)
+        arrow(508, mid, 536, mid, RED, 2.2)
+        txt(607, mid - 26, f"{cp}× stored", 17, True, S)
+        txt(607, mid, f"{r['read_bytes'] / GIB:.2f} GiB", 19, True, RED)
+        txt(607, mid + 26, f"{r['read_bytes'] / raw['read_bytes']:.2f}× raw", 17, True)
     end()
 
 

@@ -5,7 +5,6 @@
 \begingroup
 \captionsetup[figure]{skip=4pt}
 \setlength{\intextsep}{7pt plus 2pt minus 2pt}
-\renewcommand{\thecontinuedfloat}{\alph{continuedfloat}}
 
 Compressing rollout traces can save bandwidth across regions and free up memory for queued batches.
 The total traffic depends on how workers arrange the trace and which parts each training process reads.
@@ -23,10 +22,9 @@ We compressed the same routing records in rollout order and in a layout that gro
 We tested both layouts at Zstd levels 1 and 9 with identical frame boundaries and 16 compression threads.
 
 \begin{figure}[!htb]
-  \continuedfloat*
   \centering
   \includegraphics[width=\columnwidth]{figures/motivation/pdf/08-r3-compression.pdf}
-  \caption{R\textsuperscript{3} sizes for 384 responses. Arrows compare the original and reordered layouts at each Zstd level. The ratio is raw size divided by compressed size.}
+  \caption{R\textsuperscript{3} size by batch (GB). Yellow marks the bytes saved by reordering at each Zstd level. Ratios divide raw size by compressed size.}
   \Description{For 6.253 GB of expert IDs, reordering reduces the aggregate payload from 6.093 to 4.814 GB at level 1 and from 5.779 to 4.211 GB at level 9. All three batches exhibit similar reductions.}
   \label{fig:r3-layout-size}
 \end{figure}
@@ -52,10 +50,9 @@ At CP4, for example, rank~0 uses ranges 0 and 7 and rank~1 uses ranges 1 and 6 (
 Each of the four ranks discards three quarters of the rows it decodes.
 
 \begin{figure}[!htb]
-  \continuedfloat
   \centering
   \includegraphics[width=\columnwidth]{figures/motivation/pdf/09-cp-reads.pdf}
-  \caption{Independent reads of one frame per sample. The grid shows token ranges after decoding. Totals include local and remote reads across all ranks.}
+  \caption{One frame per sample. Each row shows the ranges a rank keeps and discards. Totals include local and remote reads across all ranks.}
   \Description{At CP4 each rank keeps two of eight token ranges after reading the entire frame. A compressed batch of 16.70 GiB generates 66.79 GiB of reads at CP4 and 534.31 GiB at CP32. With raw range reads, both configurations fetch 60.49 GiB.}
   \label{fig:cp-whole-reads}
 \end{figure}

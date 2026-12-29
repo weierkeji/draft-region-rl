@@ -2,17 +2,15 @@
 \subsection{Transporting Long Rollout Traces Across Regions}
 \label{sec:replay-background}
 
-% Let the four replay panels float separately while keeping Figure 3a--d.
 \begingroup
 \captionsetup[figure]{skip=4pt}
 \setlength{\intextsep}{7pt plus 2pt minus 2pt}
-\renewcommand{\thecontinuedfloat}{\alph{continuedfloat}}
 
 \begin{figure}[!b]
   \centering
   \includegraphics[width=\columnwidth]{figures/motivation/pdf/00-r3-backlog.pdf}
   \caption{Projected R\textsuperscript{3} backlog and transfer time~\cite{qwen35a3b,qwen2026qwen35,kimik3}.}
-  \Description{At staleness limits of 1, 5, and 15, estimated routing IDs occupy 40, 200, and 600 GiB for Qwen3.5-35B, 150, 750, and 2,250 GiB for Qwen3.5-397B, and 368, 1,840, and 5,520 GiB for Kimi K3.}
+  \Description{Bars show storage at staleness limits of 1, 5 and 15. The three estimates are 40, 200 and 600 GiB for Qwen3.5-35B, 150, 750 and 2,250 GiB for Qwen3.5-397B, and 368, 1,840 and 5,520 GiB for Kimi K3. Points give seconds for one batch at 1, 10, 30 and 100 Gbps on a logarithmic scale.}
   \label{fig:r3-backlog}
 \end{figure}
 
@@ -39,7 +37,6 @@ From first release to final verification, delivery took 26.91~s with all traces 
 Both sites sent 14.74~GiB, yet Slow finished 100~s after Fast.
 
 \begin{figure}[!htb]
-  \continuedfloat*
   \centering
   \includegraphics[width=\columnwidth]{figures/motivation/pdf/01-write-detour.pdf}
   \caption{Choosing the fastest write adds a slow second hop.}
@@ -56,19 +53,18 @@ Distributed stores commonly write near the producer and read from the nearest co
 When Fast's RAM fills, each destination has 12~GiB free for an 11.10~GiB wave.
 Fast therefore prefers Slow for its higher bandwidth at the same low latency.
 
-\begin{figure}[!htb]
-  \continuedfloat
-  \centering
-  \includegraphics[width=\columnwidth]{figures/motivation/pdf/02-queue-depth.pdf}
-  \caption{Remote traces delay the next batch.}
-  \Description{With five or six batches queued, 102 or 128 of the next batch's 256 traces remain at Slow.}
-  \label{fig:queue-depth}
-\end{figure}
-
 Fast wrote all four waves to Slow in 30.79~s.
 The trainer then spent 355.37~s fetching and verifying them.
-Writing to trainer RAM took  14.01~s longer, but local reads cut total time from 386.16~s to 47.13~s.
+Writing to trainer RAM took 14.01~s longer, but local reads cut total time from 386.16~s to 47.13~s.
 Ignoring the trainer's location thus added a 339.03~s detour.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/motivation/pdf/02-queue-depth.pdf}
+  \caption{The next batch fits in local RAM, yet the trainer spends over 94\% of the read time waiting for traces on Slow.}
+  \Description{With five batches queued, 154 local traces are ready in 7.20 seconds. Waiting for the other 102 on Slow takes another 134.34 seconds. With six batches queued, the 128 remote traces add 171.62 seconds after the local reads finish.}
+  \label{fig:queue-depth}
+\end{figure}
 
 In agentic RL, direct writes compete for host RAM with rollout KV caches and offloaded optimizer state, parameter chunks, activations, and gradients~\cite{primeintellect2025primerl}.
 In Figure~\ref{fig:queue-depth}, local RAM (133.5~GiB) could hold three of five queued batches (221.92~GiB).
@@ -76,31 +72,28 @@ Although the next batch fit locally, distributing traces in proportion to capaci
 The trainer therefore had to wait for Slow after all local reads finished.
 That wait accounted for 94.9\% of the 141.54~s needed to assemble the batch.
 
+When trainer RAM fills, Fast can avoid the slow return link by sending traces to the trainer for storage on its private GPFS disk.
+In~four~14.74~GiB tests, GPFS writes sustained 1,003--1,320~MiB/s, below the 1,476~MiB/s measured from Fast to Slow in Figure~\ref{fig:write-detour}.
+However, reading a full 44.38~GiB batch from Slow took 355.22~s (Figure~\ref{fig:remote-readback}).
+By avoiding that network read, GPFS can shorten the combined write and read time despite the extra work up front.
+
 \begin{figure}[!htb]
-  \continuedfloat
   \centering
   \includegraphics[width=\columnwidth]{figures/motivation/pdf/03-remote-readback.pdf}
-  \caption{Only the trainer can access the GPFS copy.}
+  \caption{The return link limits reads from Slow to 128~MiB/s.}
   \Description{Only the trainer has access to its GPFS copy. Reading 256 traces from Slow takes 355.22~s.}
   \label{fig:remote-readback}
 \end{figure}
-
-When trainer RAM fills, storing traces on the trainer's disk can avoid this wait.
-Only the trainer can access GPFS, so Fast must first send it the traces for writing.
-In four separate 14.74~GiB tests, GPFS writes sustained 1,003--1,320~MiB/s, below the 1,476~MiB/s measured from Fast to Slow in Figure~\ref{fig:write-detour}.
-However, reading a full 44.38~GiB batch from Slow took 355.22~s (Figure~\ref{fig:remote-readback}).
-By avoiding that network read, GPFS can shorten the combined write and read time despite the extra work up front.
 
 At the same time, the advantage of disk depends on the return link.
 With eight readers fetching the same 85 traces, GPFS outpaced Fast's RAM (1,561 vs.\ 853~MiB/s) when the link to the trainer was capped at 1,024~MiB/s.
 At a 3,072~MiB/s cap, Fast's RAM outpaced GPFS (1,961 vs.\ 1,372~MiB/s), so keeping the traces at Fast could avoid the disk write and shorten the read.
 
 \begin{figure}[!htb]
-  \continuedfloat
   \centering
   \includegraphics[width=\columnwidth]{figures/motivation/pdf/05-stranded-space.pdf}
-  \caption{Neither 16~MiB gap can hold the 17.54~MiB tail.}
-  \Description{A 17.54~MiB tail fits in neither of two 16~MiB gaps. Changing the split of 192~MiB of per-trace capacity changes which site holds the tail in the faster measured placement.}
+  \caption{The faster site for the tail depends on free RAM.}
+  \Description{In the baseline, the trainer fetches 4.38 GiB from Slow. In the faster placement for each quota pair, the tail fits at Fast when both sites have 96 MiB, and at Local when it has 106 MiB and Fast has 86 MiB. White segments show the remaining quota.}
   \label{fig:stranded-space}
 \end{figure}
 
